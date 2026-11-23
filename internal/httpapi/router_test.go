@@ -18,6 +18,10 @@ func testReadyCheck(ctx context.Context) error {
 	return nil
 }
 
+func testCommandExecutor() session.CommandExecutor {
+	return session.NewOSCommandExecutor([]string{"echo"})
+}
+
 func newSessionTestRouter() http.Handler {
 	return NewRouter(
 		http.NotFoundHandler(),
@@ -25,6 +29,8 @@ func newSessionTestRouter() http.Handler {
 		"test-key",
 		testReadyCheck,
 		session.NewMemorySessionManager(),
+		testCommandExecutor(),
+		time.Second,
 	)
 }
 
@@ -59,7 +65,7 @@ func TestLiveHandler(t *testing.T) {
 }
 
 func TestLiveRouteIsPublic(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/live", nil)
 	res := httptest.NewRecorder()
 
@@ -82,7 +88,7 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 		_, _ = w.Write([]byte("response from upstream"))
 	})
 
-	router := NewRouter(upstream, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(upstream, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
 	res := httptest.NewRecorder()
 
@@ -102,7 +108,7 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 }
 
 func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	res := httptest.NewRecorder()
 
@@ -114,7 +120,7 @@ func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
 }
 
 func TestAdminRouteRejectsInvalidAPIKey(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set(APIKeyHeader, "wrong-key")
 	res := httptest.NewRecorder()
@@ -127,7 +133,7 @@ func TestAdminRouteRejectsInvalidAPIKey(t *testing.T) {
 }
 
 func TestAdminRouteAcceptsValidAPIKey(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set(APIKeyHeader, "test-key")
 	res := httptest.NewRecorder()
@@ -144,7 +150,7 @@ func TestAdminRouteAcceptsValidAPIKey(t *testing.T) {
 }
 
 func TestHealthRouteRemainsPublic(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	res := httptest.NewRecorder()
 
@@ -166,7 +172,7 @@ func TestRouterReturnsBadGatewayWhenUpstreamUnavailable(t *testing.T) {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 	}
 
-	router := NewRouter(proxy, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager())
+	router := NewRouter(proxy, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
 	res := httptest.NewRecorder()
 
@@ -290,6 +296,8 @@ func TestGetAndDeleteSessionRoutes(t *testing.T) {
 		"test-key",
 		testReadyCheck,
 		manager,
+		testCommandExecutor(),
+		time.Second,
 	)
 
 	created, err := manager.Create(context.Background(), t.TempDir())
@@ -345,5 +353,35 @@ func TestSessionRoutesReturnNotFoundForUnknownID(t *testing.T) {
 
 	if deleteResponse.Code != http.StatusNotFound {
 		t.Fatalf("expected DELETE status 404, got %d", deleteResponse.Code)
+	}
+}
+
+func TestCommandRouteRequiresAPIKey(t *testing.T) {
+	manager := session.NewMemorySessionManager()
+	created, err := manager.Create(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	router := NewRouter(
+		http.NotFoundHandler(),
+		time.Second,
+		"test-key",
+		testReadyCheck,
+		manager,
+		testCommandExecutor(),
+		time.Second,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/sessions/"+created.ID+"/commands",
+		strings.NewReader(`{"command":"echo","args":["hello"]}`),
+	)
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+
+	if res.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status 401, got %d", res.Code)
 	}
 }

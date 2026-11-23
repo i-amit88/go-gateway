@@ -52,12 +52,15 @@ func main() {
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.ErrorHandler = handleProxyError
 	sessionManager := session.NewMemorySessionManager()
+	executor := session.NewOSCommandExecutor([]string{"echo", "go", "git"})
 	router := httpapi.NewRouter(
 		proxy,
 		cfg.ProxyTimeout,
 		cfg.APIKey,
 		readyCheck,
 		sessionManager,
+		executor,
+		cfg.CommandTimeout,
 	)
 	router = httpapi.WithBodyLimit(maxRequestBodySize, router)
 	router = httpapi.WithRecovery(router)

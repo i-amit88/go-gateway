@@ -1,17 +1,30 @@
 package session
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"time"
 )
 
+// this is the handler which will get any implementation like memory from main gateway code
 type SessionHandler struct {
-	manager SessionManager
+	manager        SessionManager
+	executor       CommandExecutor
+	commandTimeout time.Duration
 }
 
-func NewSessionHandler(manager SessionManager) *SessionHandler {
-	return &SessionHandler{manager: manager}
+func NewSessionHandler(
+	manager SessionManager,
+	executor CommandExecutor,
+	commandTimeout time.Duration,
+) *SessionHandler {
+	return &SessionHandler{
+		manager:        manager,
+		executor:       executor,
+		commandTimeout: commandTimeout,
+	}
 }
 
 func (h *SessionHandler) Create(
@@ -92,4 +105,64 @@ func (h *SessionHandler) Delete(
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *SessionHandler) Command(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	sessionID := r.PathValue("id")
+
+	currentSession, err := h.manager.Get(r.Context(), sessionID)
+	if err != nil {
+		if errors.Is(err, ErrSessionNotFound) {
+			http.Error(w, "session not found", http.StatusNotFound)
+			return
+		}
+
+		http.Error(w, "could not get session", http.StatusInternalServerError)
+		return
+	}
+
+	var request CommandRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
+
+	if request.Command == "" {
+		http.Error(w, "command is required", http.StatusBadRequest)
+		return
+	}
+
+	commandContext, cancel := context.WithTimeout(
+		r.Context(),
+		h.commandTimeout,
+	)
+	defer cancel()
+
+	result, err := h.executor.Execute(
+		commandContext,
+		currentSession.WorkingDir,
+		request.Command,
+		request.Args,
+	)
+	if err != nil {
+		if errors.Is(err, ErrCommandNotAllowed) {
+			http.Error(w, "command not allowed", http.StatusForbidden)
+			return
+		}
+
+		if errors.Is(err, context.DeadlineExceeded) ||
+			errors.Is(err, context.Canceled) {
+			http.Error(w, "command timeout", http.StatusGatewayTimeout)
+			return
+		}
+
+		http.Error(w, "could not execute command", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(result)
 }

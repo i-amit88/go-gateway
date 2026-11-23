@@ -8,16 +8,18 @@ import (
 )
 
 type Config struct {
-	Port         string
-	UpstreamURL  string
-	ProxyTimeout time.Duration
-	APIKey       string
+	Port           string
+	UpstreamURL    string
+	ProxyTimeout   time.Duration
+	CommandTimeout time.Duration
+	APIKey         string
 }
 
 func LoadConfig() (Config, error) {
 	portText := os.Getenv("PORT")
 	upstreamURL := os.Getenv("UPSTREAM_URL")
 	proxyTimeoutText := os.Getenv("PROXY_TIMEOUT")
+	commandTimeoutText := os.Getenv("COMMAND_TIMEOUT")
 	apiKey := os.Getenv("API_KEY")
 
 	if portText == "" {
@@ -28,6 +30,9 @@ func LoadConfig() (Config, error) {
 	}
 	if proxyTimeoutText == "" {
 		proxyTimeoutText = "2s"
+	}
+	if commandTimeoutText == "" {
+		commandTimeoutText = "2m"
 	}
 	if apiKey == "" {
 		return Config{}, fmt.Errorf("API_KEY must not be empty")
@@ -49,10 +54,19 @@ func LoadConfig() (Config, error) {
 		return Config{}, fmt.Errorf("invalid PROXY_TIMEOUT %q: must be greater than zero", proxyTimeoutText)
 	}
 
+	commandTimeout, err := time.ParseDuration(commandTimeoutText)
+	if err != nil {
+		return Config{}, fmt.Errorf("invalid COMMAND_TIMEOUT %q: %w", commandTimeoutText, err)
+	}
+	if commandTimeout <= 0 {
+		return Config{}, fmt.Errorf("invalid COMMAND_TIMEOUT %q: must be greater than zero", commandTimeoutText)
+	}
+
 	return Config{
-		Port:         strconv.Itoa(portNumber),
-		UpstreamURL:  upstreamURL,
-		ProxyTimeout: proxyTimeout,
-		APIKey:       apiKey,
+		Port:           strconv.Itoa(portNumber),
+		UpstreamURL:    upstreamURL,
+		ProxyTimeout:   proxyTimeout,
+		CommandTimeout: commandTimeout,
+		APIKey:         apiKey,
 	}, nil
 }

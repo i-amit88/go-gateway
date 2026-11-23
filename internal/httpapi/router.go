@@ -27,6 +27,8 @@ func NewRouter(
 	apiKey string,
 	readyCheck func(context.Context) error,
 	sessionManager session.SessionManager,
+	executor session.CommandExecutor,
+	commandTimeout time.Duration,
 ) http.Handler {
 	mux := http.NewServeMux()
 	protectedAdmin := WithAPIKey(
@@ -35,7 +37,11 @@ func NewRouter(
 	)
 	mux.HandleFunc("/health", healthHandler)
 	proxyHandler := http.StripPrefix("/proxy", proxy)
-	sessions := session.NewSessionHandler(sessionManager)
+	sessions := session.NewSessionHandler(
+		sessionManager,
+		executor,
+		commandTimeout,
+	)
 	timeoutProxy := withTimeout(
 		proxyTimeout,
 		proxyHandler,
@@ -50,6 +56,10 @@ func NewRouter(
 	mux.HandleFunc("POST /sessions", sessions.Create)
 	mux.HandleFunc("GET /sessions/{id}", sessions.Get)
 	mux.HandleFunc("DELETE /sessions/{id}", sessions.Delete)
+	mux.Handle(
+		"POST /sessions/{id}/commands",
+		WithAPIKey(apiKey, http.HandlerFunc(sessions.Command)),
+	)
 
 	return mux
 }
