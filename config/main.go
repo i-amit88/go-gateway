@@ -8,11 +8,12 @@ import (
 )
 
 type Config struct {
-	Port           string
-	UpstreamURL    string
-	ProxyTimeout   time.Duration
-	CommandTimeout time.Duration
-	APIKey         string
+	Port               string
+	UpstreamURL        string
+	ProxyTimeout       time.Duration
+	CommandTimeout     time.Duration
+	APIKey             string
+	SessionStoragePath string
 }
 
 func LoadConfig() (Config, error) {
@@ -21,7 +22,11 @@ func LoadConfig() (Config, error) {
 	proxyTimeoutText := os.Getenv("PROXY_TIMEOUT")
 	commandTimeoutText := os.Getenv("COMMAND_TIMEOUT")
 	apiKey := os.Getenv("API_KEY")
+	sessionStoragePath := os.Getenv("SESSION_STORAGE_PATH")
 
+	if sessionStoragePath == "" {
+		sessionStoragePath = "data/sessions.json"
+	}
 	if portText == "" {
 		portText = "8080"
 	}
@@ -63,10 +68,11 @@ func LoadConfig() (Config, error) {
 	}
 
 	return Config{
-		Port:           strconv.Itoa(portNumber),
-		UpstreamURL:    upstreamURL,
-		ProxyTimeout:   proxyTimeout,
-		CommandTimeout: commandTimeout,
-		APIKey:         apiKey,
+		Port:               strconv.Itoa(portNumber),
+		UpstreamURL:        upstreamURL,
+		ProxyTimeout:       proxyTimeout,
+		CommandTimeout:     commandTimeout,
+		SessionStoragePath: sessionStoragePath,
+		APIKey:             apiKey,
 	}, nil
 }

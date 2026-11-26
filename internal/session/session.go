@@ -17,11 +17,11 @@ const (
 )
 
 type Session struct {
-	ID         string
-	Status     SessionStatus
-	WorkingDir string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID         string        `json:"id"`
+	Status     SessionStatus `json:"status"`
+	WorkingDir string        `json:"working_dir"`
+	CreatedAt  time.Time     `json:"created_at"`
+	UpdatedAt  time.Time     `json:"updated_at"`
 }
 
 type SessionManager interface {

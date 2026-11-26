@@ -12,14 +12,56 @@ import (
 var ErrSessionNotFound = errors.New("session not found")
 
 type MemorySessionManager struct {
-	mu       sync.RWMutex
-	sessions map[string]Session
+	mu        sync.RWMutex
+	persistMu sync.Mutex
+	sessions  map[string]Session
+	storage   SessionStorage
 }
 
+// for testing purposes when storage is not required
 func NewMemorySessionManager() *MemorySessionManager {
 	return &MemorySessionManager{
 		sessions: make(map[string]Session),
 	}
+}
+
+func NewPersistentSessionManager(ctx context.Context, storage SessionStorage) (*MemorySessionManager, error) {
+	savedSessions, err := storage.Load(ctx)
+
+	if err != nil {
+		return nil, err
+	}
+
+	sessions := make(map[string]Session)
+	for _, session := range savedSessions {
+		sessions[session.ID] = session
+	}
+
+	return &MemorySessionManager{
+		sessions: sessions,
+		storage:  storage,
+	}, nil
+}
+
+func (m *MemorySessionManager) snapshotLocked() []Session {
+	sessions := make([]Session, 0, len(m.sessions))
+
+	for _, session := range m.sessions {
+		sessions = append(sessions, session)
+	}
+
+	return sessions
+}
+
+func (m *MemorySessionManager) persist(
+	ctx context.Context,
+	sessions []Session,
+) error {
+	if m.storage == nil {
+		return nil
+	}
+
+	return m.storage.Save(ctx, sessions)
 }
 
 func (m *MemorySessionManager) Create(ctx context.Context, workingDir string) (*Session, error) {
@@ -29,6 +71,9 @@ func (m *MemorySessionManager) Create(ctx context.Context, workingDir string) (*
 	if err := ValidateWorkingDir(workingDir); err != nil {
 		return nil, err
 	}
+
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
 
 	now := time.Now()
 	session := Session{
@@ -41,7 +86,15 @@ func (m *MemorySessionManager) Create(ctx context.Context, workingDir string) (*
 
 	m.mu.Lock()
 	m.sessions[session.ID] = session
+	snapshot := m.snapshotLocked()
 	m.mu.Unlock()
+
+	if err := m.persist(ctx, snapshot); err != nil {
+		m.mu.Lock()
+		delete(m.sessions, session.ID)
+		m.mu.Unlock()
+		return nil, err
+	}
 
 	return &session, nil
 }
@@ -62,19 +115,37 @@ func (m *MemorySessionManager) Get(ctx context.Context, id string) (*Session, er
 	return &session, nil
 }
 
-func (m *MemorySessionManager) Delete(ctx context.Context, id string) error {
+func (m *MemorySessionManager) Delete(
+	ctx context.Context,
+	id string,
+) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.persistMu.Lock()
+	defer m.persistMu.Unlock()
 
-	if _, exists := m.sessions[id]; !exists {
+	m.mu.Lock()
+
+	session, exists := m.sessions[id]
+	if !exists {
+		m.mu.Unlock()
 		return ErrSessionNotFound
 	}
 
 	delete(m.sessions, id)
+	snapshot := m.snapshotLocked()
+
+	m.mu.Unlock()
+
+	if err := m.persist(ctx, snapshot); err != nil {
+		m.mu.Lock()
+		m.sessions[id] = session
+		m.mu.Unlock()
+
+		return err
+	}
 
 	return nil
 }

@@ -51,7 +51,17 @@ func main() {
 
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.ErrorHandler = handleProxyError
-	sessionManager := session.NewMemorySessionManager()
+	storage := session.NewJSONFileStorage(
+		cfg.SessionStoragePath,
+	)
+	sessionManager, err := session.NewPersistentSessionManager(
+		context.Background(),
+		storage,
+	)
+	if err != nil {
+		log.Fatalf("load sessions: %v", err)
+	}
+
 	executor := session.NewOSCommandExecutor([]string{"echo", "go", "git"})
 	router := httpapi.NewRouter(
 		proxy,
