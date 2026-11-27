@@ -153,6 +153,15 @@ func (h *SessionHandler) Command(
 			return
 		}
 
+		if errors.Is(err, ErrConcurrencyLimit) {
+			http.Error(
+				w,
+				"too many commands running",
+				http.StatusTooManyRequests,
+			)
+			return
+		}
+
 		if errors.Is(err, context.DeadlineExceeded) ||
 			errors.Is(err, context.Canceled) {
 			http.Error(w, "command timeout", http.StatusGatewayTimeout)

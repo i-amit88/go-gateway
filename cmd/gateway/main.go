@@ -61,8 +61,22 @@ func main() {
 	if err != nil {
 		log.Fatalf("load sessions: %v", err)
 	}
+	commandLimiter, err := session.NewSemaphoreLimiter(
+		cfg.CommandConcurrency,
+	)
+	if err != nil {
+		log.Fatalf("create command limiter: %v", err)
+	}
 
-	executor := session.NewOSCommandExecutor([]string{"echo", "go", "git"})
+
+	var executor session.CommandExecutor =
+		session.NewOSCommandExecutor(
+			[]string{"echo", "go", "git"},
+		)
+		executor = session.NewLimitedCommandExecutor(
+			executor,
+			commandLimiter,
+		)
 	router := httpapi.NewRouter(
 		proxy,
 		cfg.ProxyTimeout,

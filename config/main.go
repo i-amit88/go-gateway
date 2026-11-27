@@ -14,6 +14,7 @@ type Config struct {
 	CommandTimeout     time.Duration
 	APIKey             string
 	SessionStoragePath string
+	CommandConcurrency int
 }
 
 func LoadConfig() (Config, error) {
@@ -23,7 +24,26 @@ func LoadConfig() (Config, error) {
 	commandTimeoutText := os.Getenv("COMMAND_TIMEOUT")
 	apiKey := os.Getenv("API_KEY")
 	sessionStoragePath := os.Getenv("SESSION_STORAGE_PATH")
+	commandConcurrencyText := os.Getenv("COMMAND_CONCURRENCY")
 
+	if commandConcurrencyText == "" {
+		commandConcurrencyText = "2"
+	}
+	commandConcurrency, err := strconv.Atoi(commandConcurrencyText)
+	if err != nil {
+		return Config{}, fmt.Errorf(
+			"invalid COMMAND_CONCURRENCY %q: %w",
+			commandConcurrencyText,
+			err,
+		)
+	}
+
+	if commandConcurrency <= 0 {
+		return Config{}, fmt.Errorf(
+			"invalid COMMAND_CONCURRENCY %q: must be greater than zero",
+			commandConcurrencyText,
+		)
+	}
 	if sessionStoragePath == "" {
 		sessionStoragePath = "data/sessions.json"
 	}
@@ -74,5 +94,6 @@ func LoadConfig() (Config, error) {
 		CommandTimeout:     commandTimeout,
 		SessionStoragePath: sessionStoragePath,
 		APIKey:             apiKey,
+		CommandConcurrency: commandConcurrency,
 	}, nil
 }

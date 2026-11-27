@@ -133,3 +133,44 @@ func TestLoadConfigRejectsMissingAPIKey(t *testing.T) {
 		t.Fatal("expected error when API_KEY is empty")
 	}
 }
+
+func TestLoadConfigUsesDefaultCommandConcurrency(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("COMMAND_CONCURRENCY", "")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if cfg.CommandConcurrency != 2 {
+		t.Fatalf("expected default concurrency 2, got %d", cfg.CommandConcurrency)
+	}
+}
+
+func TestLoadConfigUsesCustomCommandConcurrency(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("COMMAND_CONCURRENCY", "5")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if cfg.CommandConcurrency != 5 {
+		t.Fatalf("expected concurrency 5, got %d", cfg.CommandConcurrency)
+	}
+}
+
+func TestLoadConfigRejectsInvalidCommandConcurrency(t *testing.T) {
+	for _, value := range []string{"abc", "0", "-1"} {
+		t.Run(value, func(t *testing.T) {
+			setRequiredConfigEnvironment(t)
+			t.Setenv("COMMAND_CONCURRENCY", value)
+
+			if _, err := LoadConfig(); err == nil {
+				t.Fatalf("expected error for COMMAND_CONCURRENCY=%q", value)
+			}
+		})
+	}
+}

@@ -186,4 +186,32 @@ func TestSessionHandlerCommandReturnsGatewayTimeout(t *testing.T) {
 	}
 }
 
+func TestSessionHandlerCommandReturnsTooManyRequests(t *testing.T) {
+	manager := NewMemorySessionManager()
+	created, err := manager.Create(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+
+	handler := NewSessionHandler(
+		manager,
+		&fakeCommandExecutor{err: ErrConcurrencyLimit},
+		time.Second,
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /sessions/{id}/commands", handler.Command)
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/sessions/"+created.ID+"/commands",
+		strings.NewReader(`{"command":"echo"}`),
+	)
+	res := httptest.NewRecorder()
+	mux.ServeHTTP(res, req)
+
+	if res.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected status 429, got %d", res.Code)
+	}
+}
+
 var _ CommandExecutor = (*fakeCommandExecutor)(nil)

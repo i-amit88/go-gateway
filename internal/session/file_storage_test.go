@@ -61,8 +61,54 @@ func TestJSONFileStorageRejectsInvalidJSON(t *testing.T) {
 	}
 
 	storage := NewJSONFileStorage(path)
-	if _, err := storage.Load(context.Background()); err == nil {
-		t.Fatal("expected invalid JSON to return an error")
+	if _, err := storage.Load(context.Background()); !errors.Is(err, ErrCorruptStorage) {
+		t.Fatalf("expected ErrCorruptStorage, got %v", err)
+	}
+}
+
+func TestJSONFileStorageCanceledSavePreservesExistingFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sessions.json")
+	storage := NewJSONFileStorage(path)
+
+	initial := []Session{{ID: "initial", Status: SessionCreated}}
+	if err := storage.Save(context.Background(), initial); err != nil {
+		t.Fatalf("save initial sessions: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	updated := []Session{{ID: "updated", Status: SessionCreated}}
+	if err := storage.Save(ctx, updated); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+
+	loaded, err := storage.Load(context.Background())
+	if err != nil {
+		t.Fatalf("load existing sessions: %v", err)
+	}
+	if !reflect.DeepEqual(loaded, initial) {
+		t.Fatalf("expected original file to remain, got %#v", loaded)
+	}
+}
+
+func TestJSONFileStorageLeavesNoTemporaryFileAfterSave(t *testing.T) {
+	directory := t.TempDir()
+	path := filepath.Join(directory, "sessions.json")
+	storage := NewJSONFileStorage(path)
+
+	if err := storage.Save(context.Background(), nil); err != nil {
+		t.Fatalf("save sessions: %v", err)
+	}
+
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		t.Fatalf("read storage directory: %v", err)
+	}
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) == ".tmp" {
+			t.Fatalf("temporary file was not cleaned up: %q", entry.Name())
+		}
 	}
 }
 
