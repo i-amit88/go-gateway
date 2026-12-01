@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 )
 
 type OpenCodeClient struct {
@@ -42,7 +43,9 @@ func (c *OpenCodeClient) Run(ctx context.Context,
 		request,
 	)
 
-	_, disposeErr := c.disposeInstance(ctx, workingDir)
+	cleanupContext, cancelCleanup := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+	defer cancelCleanup()
+	_, disposeErr := c.disposeInstance(cleanupContext, workingDir)
 
 	if commandErr != nil {
 		return nil, commandErr
@@ -60,7 +63,7 @@ func (c *OpenCodeClient) createSession(
 	title string) (string, error) {
 	// created josn for title with also a vlue
 	requestBody, err := json.Marshal(struct {
-		Title string `json:title`
+		Title string `json:"title"`
 	}{
 		Title: title,
 	})
@@ -99,7 +102,6 @@ func (c *OpenCodeClient) createSession(
 	return response.ID, nil
 
 }
-
 
 func (c *OpenCodeClient) runCommand(
 	ctx context.Context,
@@ -154,7 +156,6 @@ func (c *OpenCodeClient) disposeInstance(
 
 	return responseBody, nil
 }
-
 
 func (c *OpenCodeClient) send(
 	ctx context.Context,

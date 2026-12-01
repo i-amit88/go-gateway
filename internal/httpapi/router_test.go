@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -13,6 +14,21 @@ import (
 
 	"example.com/go-gateway/internal/session"
 )
+
+type fakeOpenCodeRunner struct {
+	workingDir string
+	title      string
+	command    session.CommandRequest
+	calls      int
+}
+
+func (f *fakeOpenCodeRunner) Run(_ context.Context, workingDir string, title string, command session.CommandRequest) ([]byte, error) {
+	f.workingDir = workingDir
+	f.title = title
+	f.command = command
+	f.calls++
+	return []byte(`{"result":"ok"}`), nil
+}
 
 func testReadyCheck(ctx context.Context) error {
 	return nil
@@ -31,6 +47,7 @@ func newSessionTestRouter() http.Handler {
 		session.NewMemorySessionManager(),
 		testCommandExecutor(),
 		time.Second,
+		session.NewOpenCodeClient("http://localhost", http.DefaultClient),
 	)
 }
 
@@ -65,7 +82,7 @@ func TestLiveHandler(t *testing.T) {
 }
 
 func TestLiveRouteIsPublic(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/live", nil)
 	res := httptest.NewRecorder()
 
@@ -88,7 +105,7 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 		_, _ = w.Write([]byte("response from upstream"))
 	})
 
-	router := NewRouter(upstream, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(upstream, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
 	res := httptest.NewRecorder()
 
@@ -108,7 +125,7 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 }
 
 func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	res := httptest.NewRecorder()
 
@@ -120,7 +137,7 @@ func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
 }
 
 func TestAdminRouteRejectsInvalidAPIKey(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set(APIKeyHeader, "wrong-key")
 	res := httptest.NewRecorder()
@@ -133,7 +150,7 @@ func TestAdminRouteRejectsInvalidAPIKey(t *testing.T) {
 }
 
 func TestAdminRouteAcceptsValidAPIKey(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set(APIKeyHeader, "test-key")
 	res := httptest.NewRecorder()
@@ -150,7 +167,7 @@ func TestAdminRouteAcceptsValidAPIKey(t *testing.T) {
 }
 
 func TestHealthRouteRemainsPublic(t *testing.T) {
-	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	res := httptest.NewRecorder()
 
@@ -172,7 +189,7 @@ func TestRouterReturnsBadGatewayWhenUpstreamUnavailable(t *testing.T) {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 	}
 
-	router := NewRouter(proxy, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second)
+	router := NewRouter(proxy, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient))
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
 	res := httptest.NewRecorder()
 
@@ -298,6 +315,7 @@ func TestGetAndDeleteSessionRoutes(t *testing.T) {
 		manager,
 		testCommandExecutor(),
 		time.Second,
+		session.NewOpenCodeClient("http://localhost", http.DefaultClient),
 	)
 
 	created, err := manager.Create(context.Background(), t.TempDir())
@@ -371,6 +389,7 @@ func TestCommandRouteRequiresAPIKey(t *testing.T) {
 		manager,
 		testCommandExecutor(),
 		time.Second,
+		session.NewOpenCodeClient("http://localhost", http.DefaultClient),
 	)
 
 	req := httptest.NewRequest(
@@ -383,5 +402,69 @@ func TestCommandRouteRequiresAPIKey(t *testing.T) {
 
 	if res.Code != http.StatusUnauthorized {
 		t.Fatalf("expected status 401, got %d", res.Code)
+	}
+}
+
+func TestOpenCodeCommandRoutesRequireAPIKey(t *testing.T) {
+	for _, path := range []string{"/command", "/session/command"} {
+		router := newSessionTestRouter()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"directory":"/tmp","command":"search"}`))
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != http.StatusUnauthorized {
+			t.Errorf("%s status = %d, want 401", path, res.Code)
+		}
+	}
+}
+
+func TestOpenCodeCommandRouteForwardsCommandAndReturnsResult(t *testing.T) {
+	workspace := t.TempDir()
+	runner := &fakeOpenCodeRunner{}
+	router := NewRouter(
+		http.NotFoundHandler(), time.Second, "test-key", testReadyCheck,
+		session.NewMemorySessionManager(), testCommandExecutor(), time.Second, runner,
+	)
+	for _, path := range []string{"/command", "/session/command"} {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(
+			fmt.Sprintf(`{"directory":%q,"title":"test title","sessionID":"ignored","command":"search","arguments":"find gateway"}`, workspace),
+		))
+		req.Header.Set("X-API-Key", "test-key")
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		if res.Code != http.StatusOK || res.Body.String() != `{"result":"ok"}` {
+			t.Fatalf("%s response = %d %q", path, res.Code, res.Body.String())
+		}
+	}
+	if runner.calls != 2 {
+		t.Fatalf("runner called %d times, want once for each alias", runner.calls)
+	}
+	if runner.workingDir != workspace || runner.title != "test title" {
+		t.Errorf("runner got directory=%q title=%q", runner.workingDir, runner.title)
+	}
+	if runner.command.Command != "search" || runner.command.Args != nil {
+		t.Errorf("command = %#v, want search command", runner.command)
+	}
+}
+
+func TestOpenCodeCommandRouteRejectsMissingDirectoryAndCommand(t *testing.T) {
+	router := newSessionTestRouter()
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "missing directory", body: `{"command":"search"}`},
+		{name: "missing command", body: `{"directory":"/tmp"}`},
+		{name: "invalid JSON", body: `{`},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/command", strings.NewReader(test.body))
+			req.Header.Set("X-API-Key", "test-key")
+			res := httptest.NewRecorder()
+			router.ServeHTTP(res, req)
+			if res.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400", res.Code)
+			}
+		})
 	}
 }

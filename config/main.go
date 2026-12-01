@@ -10,6 +10,7 @@ import (
 type Config struct {
 	Port               string
 	UpstreamURL        string
+	OpenCodeURL        string
 	ProxyTimeout       time.Duration
 	CommandTimeout     time.Duration
 	APIKey             string
@@ -20,6 +21,7 @@ type Config struct {
 func LoadConfig() (Config, error) {
 	portText := os.Getenv("PORT")
 	upstreamURL := os.Getenv("UPSTREAM_URL")
+	openCodeURL := os.Getenv("OPENCODE_URL")
 	proxyTimeoutText := os.Getenv("PROXY_TIMEOUT")
 	commandTimeoutText := os.Getenv("COMMAND_TIMEOUT")
 	apiKey := os.Getenv("API_KEY")
@@ -52,6 +54,9 @@ func LoadConfig() (Config, error) {
 	}
 	if upstreamURL == "" {
 		upstreamURL = "http://localhost:9090"
+	}
+	if openCodeURL == "" {
+		openCodeURL = upstreamURL
 	}
 	if proxyTimeoutText == "" {
 		proxyTimeoutText = "2s"
@@ -90,6 +95,7 @@ func LoadConfig() (Config, error) {
 	return Config{
 		Port:               strconv.Itoa(portNumber),
 		UpstreamURL:        upstreamURL,
+		OpenCodeURL:        openCodeURL,
 		ProxyTimeout:       proxyTimeout,
 		CommandTimeout:     commandTimeout,
 		SessionStoragePath: sessionStoragePath,

@@ -29,6 +29,7 @@ func NewRouter(
 	sessionManager session.SessionManager,
 	executor session.CommandExecutor,
 	commandTimeout time.Duration,
+	opencodeClient session.OpenCodeRunner,
 ) http.Handler {
 	mux := http.NewServeMux()
 	protectedAdmin := WithAPIKey(
@@ -42,6 +43,7 @@ func NewRouter(
 		executor,
 		commandTimeout,
 	)
+	opencodeHandler := session.NewOpenCodeHandler(opencodeClient, commandTimeout)
 	timeoutProxy := withTimeout(
 		proxyTimeout,
 		proxyHandler,
@@ -60,6 +62,8 @@ func NewRouter(
 		"POST /sessions/{id}/commands",
 		WithAPIKey(apiKey, http.HandlerFunc(sessions.Command)),
 	)
+	mux.Handle("POST /command", WithAPIKey(apiKey, http.HandlerFunc(opencodeHandler.Command)))
+	mux.Handle("POST /session/command", WithAPIKey(apiKey, http.HandlerFunc(opencodeHandler.Command)))
 
 	return mux
 }

@@ -77,15 +77,15 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 
 ## Stage 5 — OpenCode session and command lifecycle
 
-- [ ] **Build** · With an `httptest` upstream, create an OpenCode session, send one known command, and dispose of the instance.
-- [ ] **Build** · Expose the lifecycle through `POST /command`.
-- [ ] **Build** · Add `/session/command` as an alias for `/command`.
-- [ ] **Improve** · Force a failure after session creation.
-- [ ] **Improve** · Ensure cleanup still gets a bounded attempt after cancellation.
-- [ ] **Improve** · Define how the workspace is selected and how simultaneous work against the same workspace is coordinated.
-- [ ] **Improve** · Keep local subprocess execution and OpenCode HTTP calls as distinct implementations.
-- [ ] **Verify** · The fake records create → command → dispose in order on success, records a cleanup attempt after command failure, and the gateway returns a meaningful upstream error. Repeat against a real local OpenCode instance before deployment.
-- [ ] **Stage complete**
+- [x] **Build** · With an `httptest` upstream, create an OpenCode session, send one known command, and dispose of the instance.
+- [x] **Build** · Expose the lifecycle through `POST /command`.
+- [x] **Build** · Add `/session/command` as an alias for `/command`.
+- [x] **Improve** · Force a command failure after session creation and verify the client still attempts disposal.
+- [x] **Improve** · Ensure cleanup still gets a bounded attempt after cancellation.
+- [x] **Improve** · Use the request's `directory` as the workspace, serialize gateway operations through OpenCode's client, and validate that the directory exists.
+- [x] **Improve** · Keep local subprocess execution and OpenCode HTTP calls as distinct implementations.
+- [x] **Verify** · Fake-server tests cover create → command → dispose, cleanup after command failure, both protected HTTP aliases, malformed requests, and response forwarding. `go test ./...` passes. A live OpenCode deployment smoke test remains for deployment verification.
+- [x] **Stage complete**
 - **Go practice.** Typed HTTP clients, response body ownership, and cleanup with `defer`.
 
 ## Stage 6 — Background jobs and durable recovery

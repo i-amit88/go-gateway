@@ -38,6 +38,33 @@ func TestLoadConfigUsesDefaultPort(t *testing.T) {
 	}
 }
 
+func TestLoadConfigDefaultsOpenCodeURLToUpstreamURL(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("OPENCODE_URL", "")
+	t.Setenv("UPSTREAM_URL", "http://opencode:4096")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.OpenCodeURL != "http://opencode:4096" {
+		t.Fatalf("OpenCode URL = %q, want upstream URL", cfg.OpenCodeURL)
+	}
+}
+
+func TestLoadConfigUsesOpenCodeURLFromEnvironment(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("OPENCODE_URL", "http://opencode-service:4096")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cfg.OpenCodeURL != "http://opencode-service:4096" {
+		t.Fatalf("OpenCode URL = %q, want configured URL", cfg.OpenCodeURL)
+	}
+}
+
 func TestLoadConfigRejectsInvalidPort(t *testing.T) {
 	tests := []struct {
 		name string

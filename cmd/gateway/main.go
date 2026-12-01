@@ -51,6 +51,7 @@ func main() {
 
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	proxy.ErrorHandler = handleProxyError
+	opencodeClient := session.NewOpenCodeClient(cfg.OpenCodeURL, httpClient)
 	storage := session.NewJSONFileStorage(
 		cfg.SessionStoragePath,
 	)
@@ -68,15 +69,13 @@ func main() {
 		log.Fatalf("create command limiter: %v", err)
 	}
 
-
-	var executor session.CommandExecutor =
-		session.NewOSCommandExecutor(
-			[]string{"echo", "go", "git"},
-		)
-		executor = session.NewLimitedCommandExecutor(
-			executor,
-			commandLimiter,
-		)
+	var executor session.CommandExecutor = session.NewOSCommandExecutor(
+		[]string{"echo", "go", "git"},
+	)
+	executor = session.NewLimitedCommandExecutor(
+		executor,
+		commandLimiter,
+	)
 	router := httpapi.NewRouter(
 		proxy,
 		cfg.ProxyTimeout,
@@ -85,6 +84,7 @@ func main() {
 		sessionManager,
 		executor,
 		cfg.CommandTimeout,
+		opencodeClient,
 	)
 	router = httpapi.WithBodyLimit(maxRequestBodySize, router)
 	router = httpapi.WithRecovery(router)
