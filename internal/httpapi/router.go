@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"example.com/go-gateway/internal/jobs"
 	"example.com/go-gateway/internal/session"
 )
 
@@ -30,6 +31,8 @@ func NewRouter(
 	executor session.CommandExecutor,
 	commandTimeout time.Duration,
 	opencodeClient session.OpenCodeRunner,
+	jobManager *jobs.Manager,
+	jobWorker *jobs.Worker,
 ) http.Handler {
 	mux := http.NewServeMux()
 	protectedAdmin := WithAPIKey(
@@ -44,6 +47,7 @@ func NewRouter(
 		commandTimeout,
 	)
 	opencodeHandler := session.NewOpenCodeHandler(opencodeClient, commandTimeout)
+	jobHandler := jobs.NewHandler(jobManager, jobWorker)
 	timeoutProxy := withTimeout(
 		proxyTimeout,
 		proxyHandler,
@@ -64,6 +68,14 @@ func NewRouter(
 	)
 	mux.Handle("POST /command", WithAPIKey(apiKey, http.HandlerFunc(opencodeHandler.Command)))
 	mux.Handle("POST /session/command", WithAPIKey(apiKey, http.HandlerFunc(opencodeHandler.Command)))
+	mux.Handle(
+		"POST /jobs",
+		WithAPIKey(apiKey, http.HandlerFunc(jobHandler.Submit)),
+	)
+	mux.Handle(
+		"GET /jobs/{id}",
+		WithAPIKey(apiKey, http.HandlerFunc(jobHandler.Get)),
+	)
 
 	return mux
 }

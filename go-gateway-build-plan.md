@@ -90,15 +90,15 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 
 ## Stage 6 — Background jobs and durable recovery
 
-- [ ] **Build** · Add `POST /jobs` returning `202` and a job ID, and `GET /jobs/{id}` for polling.
-- [ ] **Build** · Start with one worker and a bounded in-memory queue using the executor from Stage 5.
-- [ ] **Build** · Track queued, running, succeeded, and failed.
-- [ ] **Improve** · Fill the queue and return `429` with `Retry-After`.
+- [x] **Build** · Add `POST /jobs` returning `202` and a job ID, and `GET /jobs/{id}` for polling.
+- [x] **Build** · Start with one worker and a bounded in-memory queue using the local command executor.
+- [x] **Build** · Track queued, running, succeeded, and failed.
+- [x] **Improve** · Fill the queue and return `429` with `Retry-After`.
 - [ ] **Improve** · Add durable job records and idempotency keys scoped to the caller if applicable.
 - [ ] **Improve** · Coordinate submission and persistence so duplicate requests cannot enqueue duplicate work.
 - [ ] **Improve** · Recover queued jobs on restart and mark interrupted running jobs failed.
 - [ ] **Improve** · Share execution capacity with synchronous queries and drain workers on shutdown.
-- [ ] **Verify** · Concurrent duplicate submissions produce one execution, queue overflow is visible, and a restart fixture proves both queued recovery and interrupted-job handling. Once polling is solid, add callbacks, artifacts, and retention as separate passes as integrations need them.
+- [x] **Verify** · Manager, handler, and worker tests cover in-memory submission and polling, execution status transitions, command errors, and queue overflow with `Retry-After`. `go test ./...` passes. Durable storage, duplicate handling, and restart recovery remain for later steps. Add callbacks, artifacts, and retention as separate passes as integrations need them.
 - [ ] **Stage complete**
 - **Go practice.** Goroutines, channels, worker shutdown, and state transitions.
 

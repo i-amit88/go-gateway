@@ -16,6 +16,7 @@ import (
 
 	"example.com/go-gateway/config"
 	"example.com/go-gateway/internal/httpapi"
+	"example.com/go-gateway/internal/jobs"
 	"example.com/go-gateway/internal/session"
 	"github.com/joho/godotenv"
 )
@@ -76,6 +77,14 @@ func main() {
 		executor,
 		commandLimiter,
 	)
+	jobManager := jobs.NewManager()
+	jobWorker := jobs.NewWorker(jobManager, executor, 16)
+
+	workerContext, stopWorker := context.WithCancel(context.Background())
+	defer stopWorker()
+
+	go jobWorker.Run(workerContext)
+
 	router := httpapi.NewRouter(
 		proxy,
 		cfg.ProxyTimeout,
@@ -85,6 +94,8 @@ func main() {
 		executor,
 		cfg.CommandTimeout,
 		opencodeClient,
+		jobManager,
+		jobWorker,
 	)
 	router = httpapi.WithBodyLimit(maxRequestBodySize, router)
 	router = httpapi.WithRecovery(router)
@@ -118,6 +129,7 @@ func main() {
 		if err := server.Shutdown(shutdownCtx); err != nil {
 			log.Printf("graceful shutdown failed: %v", err)
 		}
+		stopWorker()
 
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {

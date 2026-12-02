@@ -1,0 +1,176 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"example.com/go-gateway/internal/session"
+)
+
+type recordingExecutor struct {
+	result session.CommandResult
+	err    error
+	called chan session.CommandResult
+}
+
+func (e *recordingExecutor) Execute(ctx context.Context, dir string, command string, args []string) (session.CommandResult, error) {
+	if e.called != nil {
+		e.called <- session.CommandResult{Output: fmt.Sprintf("%s:%s:%s", dir, command, args[0])}
+	}
+	if e.err != nil {
+		return session.CommandResult{}, e.err
+	}
+	return e.result, nil
+}
+
+func TestManagerSubmitAndGet(t *testing.T) {
+	manager := NewManager()
+	args := []string{"hello"}
+	job := manager.Submit(t.TempDir(), "echo", args)
+
+	if job.ID == "" {
+		t.Fatal("Submit returned an empty job ID")
+	}
+	if job.Status != StatusQueued {
+		t.Fatalf("status = %q, want %q", job.Status, StatusQueued)
+	}
+	if job.Command != "echo" || len(job.Args) != 1 || job.Args[0] != "hello" {
+		t.Fatalf("unexpected submitted job: %#v", job)
+	}
+
+	args[0] = "changed outside manager"
+	job.Args[0] = "changed in returned job"
+
+	got, err := manager.Get(job.ID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if got.Args[0] != "hello" {
+		t.Fatalf("stored args changed through caller slice: %q", got.Args[0])
+	}
+	got.Args[0] = "changed in fetched job"
+
+	again, err := manager.Get(job.ID)
+	if err != nil {
+		t.Fatalf("second Get returned error: %v", err)
+	}
+	if again.Args[0] != "hello" {
+		t.Fatalf("stored args changed through fetched job: %q", again.Args[0])
+	}
+}
+
+func TestWorkerRunsJobAndUpdatesStatus(t *testing.T) {
+	manager := NewManager()
+	executor := &recordingExecutor{
+		result: session.CommandResult{Output: "done", ExitCode: 0},
+	}
+	worker := NewWorker(manager, executor, 1)
+	job := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+	if err := worker.Enqueue(job.ID); err != nil {
+		t.Fatalf("Enqueue returned error: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(ctx)
+	}()
+	waitForStatus(t, manager, job.ID, StatusSucceeded)
+	cancel()
+	<-workerDone
+
+	got, err := manager.Get(job.ID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if got.Result == nil || got.Result.Output != "done" || got.FinishedAt == nil || got.StartedAt == nil {
+		t.Fatalf("job missing result or timestamps: %#v", got)
+	}
+}
+
+func TestWorkerRecordsExecutionFailure(t *testing.T) {
+	manager := NewManager()
+	worker := NewWorker(manager, &recordingExecutor{err: errors.New("command failed")}, 1)
+	job := manager.Submit(t.TempDir(), "bad-command", nil)
+	if err := worker.Enqueue(job.ID); err != nil {
+		t.Fatalf("Enqueue returned error: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(ctx)
+	}()
+	waitForStatus(t, manager, job.ID, StatusFailed)
+	cancel()
+	<-workerDone
+
+	got, err := manager.Get(job.ID)
+	if err != nil {
+		t.Fatalf("Get returned error: %v", err)
+	}
+	if got.Error != "command failed" || got.FinishedAt == nil {
+		t.Fatalf("job failure details = %#v", got)
+	}
+}
+
+func TestWorkerEnqueueReportsFullQueue(t *testing.T) {
+	worker := NewWorker(NewManager(), &recordingExecutor{}, 1)
+	if err := worker.Enqueue("first"); err != nil {
+		t.Fatalf("first Enqueue returned error: %v", err)
+	}
+	if err := worker.Enqueue("second"); !errors.Is(err, ErrQueueFull) {
+		t.Fatalf("second Enqueue error = %v, want ErrQueueFull", err)
+	}
+}
+
+func waitForStatus(t *testing.T, manager *Manager, id string, want Status) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		job, err := manager.Get(id)
+		if err == nil && job.Status == want {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	job, err := manager.Get(id)
+	t.Fatalf("job did not reach status %q before timeout, job=%#v err=%v", want, job, err)
+}
+
+func TestManagerGetUnknownJob(t *testing.T) {
+	_, err := NewManager().Get("missing")
+	if !errors.Is(err, ErrJobNotFound) {
+		t.Fatalf("Get error = %v, want ErrJobNotFound", err)
+	}
+}
+
+func TestManagerSupportsConcurrentSubmitAndGet(t *testing.T) {
+	manager := NewManager()
+	const count = 40
+	var wait sync.WaitGroup
+	errorsFound := make(chan error, count)
+
+	for range count {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			job := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+			if _, err := manager.Get(job.ID); err != nil {
+				errorsFound <- err
+			}
+		}()
+	}
+
+	wait.Wait()
+	close(errorsFound)
+	for err := range errorsFound {
+		t.Errorf("Get after concurrent Submit failed: %v", err)
+	}
+}
