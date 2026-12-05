@@ -94,11 +94,11 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 - [x] **Build** · Start with one worker and a bounded in-memory queue using the local command executor.
 - [x] **Build** · Track queued, running, succeeded, and failed.
 - [x] **Improve** · Fill the queue and return `429` with `Retry-After`.
-- [ ] **Improve** · Add durable job records and idempotency keys scoped to the caller if applicable.
+- [x] **Improve** · Add durable job records in a JSON snapshot configured by `JOB_STORAGE_PATH`.
 - [ ] **Improve** · Coordinate submission and persistence so duplicate requests cannot enqueue duplicate work.
 - [ ] **Improve** · Recover queued jobs on restart and mark interrupted running jobs failed.
 - [ ] **Improve** · Share execution capacity with synchronous queries and drain workers on shutdown.
-- [x] **Verify** · Manager, handler, and worker tests cover in-memory submission and polling, execution status transitions, command errors, and queue overflow with `Retry-After`. `go test ./...` passes. Durable storage, duplicate handling, and restart recovery remain for later steps. Add callbacks, artifacts, and retention as separate passes as integrations need them.
+- [x] **Verify** · Manager and storage tests cover job persistence across manager reconstruction, missing files, corrupt JSON, and persisted updates. Configuration tests cover the default and custom job storage path. `go test ./...` passes. Idempotency and restart re-enqueue/recovery remain for later steps. Add callbacks, artifacts, and retention as separate passes as integrations need them.
 - [ ] **Stage complete**
 - **Go practice.** Goroutines, channels, worker shutdown, and state transitions.
 

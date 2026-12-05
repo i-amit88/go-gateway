@@ -27,10 +27,22 @@ func (e *recordingExecutor) Execute(ctx context.Context, dir string, command str
 	return e.result, nil
 }
 
+func newTestManager(t *testing.T) *Manager {
+	t.Helper()
+	manager, err := NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return manager
+}
+
 func TestManagerSubmitAndGet(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	args := []string{"hello"}
-	job := manager.Submit(t.TempDir(), "echo", args)
+	job, err := manager.Submit(t.TempDir(), "echo", args)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if job.ID == "" {
 		t.Fatal("Submit returned an empty job ID")
@@ -64,12 +76,15 @@ func TestManagerSubmitAndGet(t *testing.T) {
 }
 
 func TestWorkerRunsJobAndUpdatesStatus(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	executor := &recordingExecutor{
 		result: session.CommandResult{Output: "done", ExitCode: 0},
 	}
 	worker := NewWorker(manager, executor, 1)
-	job := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+	job, err := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := worker.Enqueue(job.ID); err != nil {
 		t.Fatalf("Enqueue returned error: %v", err)
 	}
@@ -94,9 +109,12 @@ func TestWorkerRunsJobAndUpdatesStatus(t *testing.T) {
 }
 
 func TestWorkerRecordsExecutionFailure(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	worker := NewWorker(manager, &recordingExecutor{err: errors.New("command failed")}, 1)
-	job := manager.Submit(t.TempDir(), "bad-command", nil)
+	job, err := manager.Submit(t.TempDir(), "bad-command", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := worker.Enqueue(job.ID); err != nil {
 		t.Fatalf("Enqueue returned error: %v", err)
 	}
@@ -121,7 +139,7 @@ func TestWorkerRecordsExecutionFailure(t *testing.T) {
 }
 
 func TestWorkerEnqueueReportsFullQueue(t *testing.T) {
-	worker := NewWorker(NewManager(), &recordingExecutor{}, 1)
+	worker := NewWorker(newTestManager(t), &recordingExecutor{}, 1)
 	if err := worker.Enqueue("first"); err != nil {
 		t.Fatalf("first Enqueue returned error: %v", err)
 	}
@@ -145,14 +163,14 @@ func waitForStatus(t *testing.T, manager *Manager, id string, want Status) {
 }
 
 func TestManagerGetUnknownJob(t *testing.T) {
-	_, err := NewManager().Get("missing")
+	_, err := newTestManager(t).Get("missing")
 	if !errors.Is(err, ErrJobNotFound) {
 		t.Fatalf("Get error = %v, want ErrJobNotFound", err)
 	}
 }
 
 func TestManagerSupportsConcurrentSubmitAndGet(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	const count = 40
 	var wait sync.WaitGroup
 	errorsFound := make(chan error, count)
@@ -161,7 +179,11 @@ func TestManagerSupportsConcurrentSubmitAndGet(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			job := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+			job, err := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+			if err != nil {
+				errorsFound <- err
+				return
+			}
 			if _, err := manager.Get(job.ID); err != nil {
 				errorsFound <- err
 			}

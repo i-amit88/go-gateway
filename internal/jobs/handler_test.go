@@ -10,7 +10,7 @@ import (
 )
 
 func TestHandlerSubmitAndGet(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	worker := NewWorker(manager, &recordingExecutor{}, 2)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -64,7 +64,7 @@ func TestHandlerSubmitRejectsInvalidInput(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			manager := NewManager()
+			manager := newTestManager(t)
 			handler := NewHandler(manager, NewWorker(manager, &recordingExecutor{}, 1))
 			request := httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(test.body))
 			response := httptest.NewRecorder()
@@ -77,7 +77,7 @@ func TestHandlerSubmitRejectsInvalidInput(t *testing.T) {
 }
 
 func TestHandlerSubmitReturnsRetryAfterWhenQueueIsFull(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	worker := NewWorker(manager, &recordingExecutor{}, 1)
 	if err := worker.Enqueue("already queued"); err != nil {
 		t.Fatalf("fill queue: %v", err)
@@ -99,7 +99,7 @@ func TestHandlerSubmitReturnsRetryAfterWhenQueueIsFull(t *testing.T) {
 }
 
 func TestHandlerGetUnknownJobReturnsNotFound(t *testing.T) {
-	manager := NewManager()
+	manager := newTestManager(t)
 	handler := NewHandler(manager, NewWorker(manager, &recordingExecutor{}, 1))
 	request := httptest.NewRequest(http.MethodGet, "/jobs/missing", nil)
 	request.SetPathValue("id", "missing")

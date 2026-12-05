@@ -36,17 +36,32 @@ type Job struct {
 
 type Manager struct {
 	// The read-write mutex allows concurrent reads and protects writes.
-	mu   sync.RWMutex
-	jobs map[string]Job
+	mu      sync.RWMutex
+	jobs    map[string]Job
+	storage Storage
 }
 
-func NewManager() *Manager {
-	return &Manager{
-		jobs: make(map[string]Job),
+func NewManager(storage Storage) (*Manager, error) {
+	manager := &Manager{
+		jobs:    make(map[string]Job),
+		storage: storage,
 	}
+
+	if storage == nil {
+		return manager, nil
+	}
+
+	savedJobs, err := storage.Load()
+	if err != nil {
+		return nil, err
+	}
+	for _, job := range savedJobs {
+		manager.jobs[job.ID] = job
+	}
+	return manager, nil
 }
 
-func (m *Manager) Submit(directory string, command string, args []string) Job {
+func (m *Manager) Submit(directory string, command string, args []string) (Job, error) {
 	job := Job{
 		ID:        uuid.NewString(),
 		Status:    StatusQueued,
@@ -57,10 +72,16 @@ func (m *Manager) Submit(directory string, command string, args []string) Job {
 	}
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.jobs[job.ID] = job
-	m.mu.Unlock()
+	if err := m.saveLocked(); err != nil {
+		delete(m.jobs, job.ID)
+		return Job{}, err
+	}
+
 	job.Args = append([]string(nil), job.Args...)
-	return job
+	return job, nil
 }
 
 func (m *Manager) Get(id string) (Job, error) {
@@ -90,6 +111,7 @@ func (m *Manager) Update(
 	if !ok {
 		return ErrJobNotFound
 	}
+	previous := job
 
 	now := time.Now().UTC()
 	job.Status = status
@@ -102,5 +124,22 @@ func (m *Manager) Update(
 		job.FinishedAt = &now
 	}
 	m.jobs[id] = job
+	if err := m.saveLocked(); err != nil {
+		m.jobs[id] = previous
+		return err
+	}
 	return nil
+}
+
+func (m *Manager) saveLocked() error {
+	if m.storage == nil {
+		return nil
+	}
+
+	snapshot := make([]Job, 0, len(m.jobs))
+	for _, job := range m.jobs {
+		job.Args = append([]string(nil), job.Args...)
+		snapshot = append(snapshot, job)
+	}
+	return m.storage.Save(snapshot)
 }

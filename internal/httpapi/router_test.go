@@ -39,8 +39,12 @@ func testCommandExecutor() session.CommandExecutor {
 	return session.NewOSCommandExecutor([]string{"echo"})
 }
 
-func newSessionTestRouter() http.Handler {
-	manager := jobs.NewManager()
+func newSessionTestRouter(t *testing.T) http.Handler {
+	t.Helper()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	worker := jobs.NewWorker(manager, testCommandExecutor(), 4)
 	return NewRouter(
 		http.NotFoundHandler(),
@@ -87,7 +91,10 @@ func TestLiveHandler(t *testing.T) {
 }
 
 func TestLiveRouteIsPublic(t *testing.T) {
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/live", nil)
 	res := httptest.NewRecorder()
@@ -111,7 +118,10 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 		_, _ = w.Write([]byte("response from upstream"))
 	})
 
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(upstream, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
 	res := httptest.NewRecorder()
@@ -132,7 +142,10 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 }
 
 func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	res := httptest.NewRecorder()
@@ -145,7 +158,10 @@ func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
 }
 
 func TestAdminRouteRejectsInvalidAPIKey(t *testing.T) {
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set(APIKeyHeader, "wrong-key")
@@ -159,7 +175,10 @@ func TestAdminRouteRejectsInvalidAPIKey(t *testing.T) {
 }
 
 func TestAdminRouteAcceptsValidAPIKey(t *testing.T) {
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/admin", nil)
 	req.Header.Set(APIKeyHeader, "test-key")
@@ -177,7 +196,10 @@ func TestAdminRouteAcceptsValidAPIKey(t *testing.T) {
 }
 
 func TestHealthRouteRemainsPublic(t *testing.T) {
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(http.NotFoundHandler(), time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)
 	res := httptest.NewRecorder()
@@ -200,7 +222,10 @@ func TestRouterReturnsBadGatewayWhenUpstreamUnavailable(t *testing.T) {
 		http.Error(w, "upstream unavailable", http.StatusBadGateway)
 	}
 
-	manager := jobs.NewManager()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(proxy, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
 	res := httptest.NewRecorder()
@@ -256,7 +281,7 @@ func TestWithTimeoutCancelsNextHandler(t *testing.T) {
 }
 
 func TestCreateSessionRoute(t *testing.T) {
-	router := newSessionTestRouter()
+	router := newSessionTestRouter(t)
 	workingDir := t.TempDir()
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -286,7 +311,7 @@ func TestCreateSessionRoute(t *testing.T) {
 }
 
 func TestCreateSessionRouteRejectsInvalidJSON(t *testing.T) {
-	router := newSessionTestRouter()
+	router := newSessionTestRouter(t)
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/sessions",
@@ -302,7 +327,7 @@ func TestCreateSessionRouteRejectsInvalidJSON(t *testing.T) {
 }
 
 func TestCreateSessionRouteRequiresWorkingDirectory(t *testing.T) {
-	router := newSessionTestRouter()
+	router := newSessionTestRouter(t)
 	req := httptest.NewRequest(
 		http.MethodPost,
 		"/sessions",
@@ -319,7 +344,10 @@ func TestCreateSessionRouteRequiresWorkingDirectory(t *testing.T) {
 
 func TestGetAndDeleteSessionRoutes(t *testing.T) {
 	manager := session.NewMemorySessionManager()
-	jobManager := jobs.NewManager()
+	jobManager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(
 		http.NotFoundHandler(),
 		time.Second,
@@ -370,7 +398,7 @@ func TestGetAndDeleteSessionRoutes(t *testing.T) {
 }
 
 func TestSessionRoutesReturnNotFoundForUnknownID(t *testing.T) {
-	router := newSessionTestRouter()
+	router := newSessionTestRouter(t)
 
 	getRequest := httptest.NewRequest(http.MethodGet, "/sessions/missing", nil)
 	getResponse := httptest.NewRecorder()
@@ -391,7 +419,10 @@ func TestSessionRoutesReturnNotFoundForUnknownID(t *testing.T) {
 
 func TestCommandRouteRequiresAPIKey(t *testing.T) {
 	manager := session.NewMemorySessionManager()
-	jobManager := jobs.NewManager()
+	jobManager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	created, err := manager.Create(context.Background(), t.TempDir())
 	if err != nil {
 		t.Fatalf("create session: %v", err)
@@ -425,7 +456,7 @@ func TestCommandRouteRequiresAPIKey(t *testing.T) {
 
 func TestOpenCodeCommandRoutesRequireAPIKey(t *testing.T) {
 	for _, path := range []string{"/command", "/session/command"} {
-		router := newSessionTestRouter()
+		router := newSessionTestRouter(t)
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"directory":"/tmp","command":"search"}`))
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
@@ -438,7 +469,10 @@ func TestOpenCodeCommandRoutesRequireAPIKey(t *testing.T) {
 func TestOpenCodeCommandRouteForwardsCommandAndReturnsResult(t *testing.T) {
 	workspace := t.TempDir()
 	runner := &fakeOpenCodeRunner{}
-	jobManager := jobs.NewManager()
+	jobManager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := NewRouter(
 		http.NotFoundHandler(), time.Second, "test-key", testReadyCheck,
 		session.NewMemorySessionManager(), testCommandExecutor(), time.Second, runner,
@@ -467,7 +501,7 @@ func TestOpenCodeCommandRouteForwardsCommandAndReturnsResult(t *testing.T) {
 }
 
 func TestOpenCodeCommandRouteRejectsMissingDirectoryAndCommand(t *testing.T) {
-	router := newSessionTestRouter()
+	router := newSessionTestRouter(t)
 	tests := []struct {
 		name string
 		body string

@@ -38,6 +38,32 @@ func TestLoadConfigUsesDefaultPort(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUsesDefaultJobStoragePath(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("JOB_STORAGE_PATH", "")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	if cfg.JobStoragePath != "data/jobs.json" {
+		t.Fatalf("job storage path = %q, want data/jobs.json", cfg.JobStoragePath)
+	}
+}
+
+func TestLoadConfigUsesJobStoragePathFromEnvironment(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("JOB_STORAGE_PATH", "var/gateway-jobs.json")
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	if cfg.JobStoragePath != "var/gateway-jobs.json" {
+		t.Fatalf("job storage path = %q, want configured path", cfg.JobStoragePath)
+	}
+}
+
 func TestLoadConfigDefaultsOpenCodeURLToUpstreamURL(t *testing.T) {
 	setRequiredConfigEnvironment(t)
 	t.Setenv("OPENCODE_URL", "")

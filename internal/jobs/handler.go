@@ -38,7 +38,15 @@ func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "command is required", http.StatusBadRequest)
 		return
 	}
-	job := h.manager.Submit(request.Directory, request.Command, request.Args)
+	job, err := h.manager.Submit(
+		request.Directory,
+		request.Command,
+		request.Args,
+	)
+	if err != nil {
+		http.Error(w, "could not save job", http.StatusInternalServerError)
+		return
+	}
 	if err := h.worker.Enqueue(job.ID); err != nil {
 		_ = h.manager.Update(job.ID, StatusFailed, nil, err.Error())
 

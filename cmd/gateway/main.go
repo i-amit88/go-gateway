@@ -77,7 +77,11 @@ func main() {
 		executor,
 		commandLimiter,
 	)
-	jobManager := jobs.NewManager()
+	jobStorage := jobs.NewJSONFileStorage(cfg.JobStoragePath)
+	jobManager, err := jobs.NewManager(jobStorage)
+	if err != nil {
+		log.Fatalf("load jobs: %v", err)
+	}
 	jobWorker := jobs.NewWorker(jobManager, executor, 16)
 
 	workerContext, stopWorker := context.WithCancel(context.Background())

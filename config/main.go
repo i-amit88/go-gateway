@@ -15,6 +15,7 @@ type Config struct {
 	CommandTimeout     time.Duration
 	APIKey             string
 	SessionStoragePath string
+	JobStoragePath     string
 	CommandConcurrency int
 }
 
@@ -26,6 +27,7 @@ func LoadConfig() (Config, error) {
 	commandTimeoutText := os.Getenv("COMMAND_TIMEOUT")
 	apiKey := os.Getenv("API_KEY")
 	sessionStoragePath := os.Getenv("SESSION_STORAGE_PATH")
+	jobStoragePath := os.Getenv("JOB_STORAGE_PATH")
 	commandConcurrencyText := os.Getenv("COMMAND_CONCURRENCY")
 
 	if commandConcurrencyText == "" {
@@ -48,6 +50,9 @@ func LoadConfig() (Config, error) {
 	}
 	if sessionStoragePath == "" {
 		sessionStoragePath = "data/sessions.json"
+	}
+	if jobStoragePath == "" {
+		jobStoragePath = "data/jobs.json"
 	}
 	if portText == "" {
 		portText = "8080"
@@ -99,6 +104,7 @@ func LoadConfig() (Config, error) {
 		ProxyTimeout:       proxyTimeout,
 		CommandTimeout:     commandTimeout,
 		SessionStoragePath: sessionStoragePath,
+		JobStoragePath:     jobStoragePath,
 		APIKey:             apiKey,
 		CommandConcurrency: commandConcurrency,
 	}, nil
