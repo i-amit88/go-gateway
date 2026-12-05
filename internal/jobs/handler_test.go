@@ -98,6 +98,46 @@ func TestHandlerSubmitReturnsRetryAfterWhenQueueIsFull(t *testing.T) {
 	}
 }
 
+func TestHandlerIdempotentRetryDoesNotEnqueueAgain(t *testing.T) {
+	manager := newTestManager(t)
+	worker := NewWorker(manager, &recordingExecutor{}, 1)
+	handler := NewHandler(manager, worker)
+	workspace := t.TempDir()
+
+	submit := func() *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(
+			`{"directory":"`+workspace+`","command":"echo","args":["hello"]}`,
+		))
+		request.Header.Set("Idempotency-Key", "same-request")
+		response := httptest.NewRecorder()
+		handler.Submit(response, request)
+		return response
+	}
+
+	first := submit()
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("first POST status = %d, want 202", first.Code)
+	}
+	var firstJob Job
+	if err := json.Unmarshal(first.Body.Bytes(), &firstJob); err != nil {
+		t.Fatal(err)
+	}
+
+	// The first request occupied the only queue slot. A retry must return its
+	// original job without trying to enqueue it again.
+	second := submit()
+	if second.Code != http.StatusAccepted {
+		t.Fatalf("retry POST status = %d, want 202, body=%q", second.Code, second.Body.String())
+	}
+	var secondJob Job
+	if err := json.Unmarshal(second.Body.Bytes(), &secondJob); err != nil {
+		t.Fatal(err)
+	}
+	if secondJob.ID != firstJob.ID {
+		t.Fatalf("retry job ID = %q, want %q", secondJob.ID, firstJob.ID)
+	}
+}
+
 func TestHandlerGetUnknownJobReturnsNotFound(t *testing.T) {
 	manager := newTestManager(t)
 	handler := NewHandler(manager, NewWorker(manager, &recordingExecutor{}, 1))

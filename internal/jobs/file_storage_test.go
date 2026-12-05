@@ -59,7 +59,7 @@ func TestManagerPersistsSubmitAndUpdateAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
-	job, err := manager.Submit("/workspace", "echo", []string{"hello"})
+	job, _, err := manager.Submit("/workspace", "echo", []string{"hello"}, "")
 	if err != nil {
 		t.Fatalf("Submit returned error: %v", err)
 	}
@@ -78,5 +78,29 @@ func TestManagerPersistsSubmitAndUpdateAcrossRestart(t *testing.T) {
 	}
 	if got.Status != StatusSucceeded || got.Result == nil || got.Result.Output != result.Output {
 		t.Fatalf("restored job = %#v, want succeeded result", got)
+	}
+}
+
+func TestManagerRestoresIdempotencyKeyAfterRestart(t *testing.T) {
+	storage := NewJSONFileStorage(filepath.Join(t.TempDir(), "jobs.json"))
+	manager, err := NewManager(storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, created, err := manager.Submit("/workspace", "echo", []string{"hello"}, "stable-key")
+	if err != nil || !created {
+		t.Fatalf("Submit = (%#v, %t, %v), want created job", first, created, err)
+	}
+
+	restarted, err := NewManager(storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, created, err := restarted.Submit("/workspace", "echo", []string{"hello"}, "stable-key")
+	if err != nil {
+		t.Fatalf("retry after restart returned error: %v", err)
+	}
+	if created || retry.ID != first.ID {
+		t.Fatalf("retry after restart = (%#v, %t), want original job %q", retry, created, first.ID)
 	}
 }

@@ -22,16 +22,17 @@ const (
 
 // depicts a job
 type Job struct {
-	ID         string                 `json:"id"`
-	Status     Status                 `json:"status"`
-	Directory  string                 `json:"directory"`
-	Command    string                 `json:"command"`
-	Args       []string               `json:"args"`
-	CreatedAt  time.Time              `json:"created_at"`
-	Result     *session.CommandResult `json:"result,omitempty"`
-	Error      string                 `json:"error,omitempty"`
-	StartedAt  *time.Time             `json:"started_at,omitempty"`
-	FinishedAt *time.Time             `json:"finished_at,omitempty"`
+	ID             string                 `json:"id"`
+	Status         Status                 `json:"status"`
+	Directory      string                 `json:"directory"`
+	Command        string                 `json:"command"`
+	Args           []string               `json:"args"`
+	CreatedAt      time.Time              `json:"created_at"`
+	Result         *session.CommandResult `json:"result,omitempty"`
+	Error          string                 `json:"error,omitempty"`
+	StartedAt      *time.Time             `json:"started_at,omitempty"`
+	FinishedAt     *time.Time             `json:"finished_at,omitempty"`
+	IdempotencyKey string                 `json:"idempotency_key,omitempty"`
 }
 
 type Manager struct {
@@ -61,27 +62,42 @@ func NewManager(storage Storage) (*Manager, error) {
 	return manager, nil
 }
 
-func (m *Manager) Submit(directory string, command string, args []string) (Job, error) {
-	job := Job{
-		ID:        uuid.NewString(),
-		Status:    StatusQueued,
-		Directory: directory,
-		Command:   command,
-		Args:      append([]string(nil), args...),
-		CreatedAt: time.Now().UTC(),
-	}
-
+func (m *Manager) Submit(
+	directory string,
+	command string,
+	args []string,
+	idempotencyKey string,
+) (Job, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if idempotencyKey != "" {
+		for _, existing := range m.jobs {
+			if existing.IdempotencyKey == idempotencyKey {
+				existing.Args = append([]string(nil), existing.Args...)
+				return existing, false, nil
+			}
+		}
+	}
+
+	job := Job{
+		ID:             uuid.NewString(),
+		Status:         StatusQueued,
+		Directory:      directory,
+		Command:        command,
+		Args:           append([]string(nil), args...),
+		IdempotencyKey: idempotencyKey,
+		CreatedAt:      time.Now().UTC(),
+	}
 
 	m.jobs[job.ID] = job
 	if err := m.saveLocked(); err != nil {
 		delete(m.jobs, job.ID)
-		return Job{}, err
+		return Job{}, false, err
 	}
 
 	job.Args = append([]string(nil), job.Args...)
-	return job, nil
+	return job, true, nil
 }
 
 func (m *Manager) Get(id string) (Job, error) {

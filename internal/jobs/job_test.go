@@ -39,7 +39,7 @@ func newTestManager(t *testing.T) *Manager {
 func TestManagerSubmitAndGet(t *testing.T) {
 	manager := newTestManager(t)
 	args := []string{"hello"}
-	job, err := manager.Submit(t.TempDir(), "echo", args)
+	job, _, err := manager.Submit(t.TempDir(), "echo", args, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestWorkerRunsJobAndUpdatesStatus(t *testing.T) {
 		result: session.CommandResult{Output: "done", ExitCode: 0},
 	}
 	worker := NewWorker(manager, executor, 1)
-	job, err := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+	job, _, err := manager.Submit(t.TempDir(), "echo", []string{"hello"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestWorkerRunsJobAndUpdatesStatus(t *testing.T) {
 func TestWorkerRecordsExecutionFailure(t *testing.T) {
 	manager := newTestManager(t)
 	worker := NewWorker(manager, &recordingExecutor{err: errors.New("command failed")}, 1)
-	job, err := manager.Submit(t.TempDir(), "bad-command", nil)
+	job, _, err := manager.Submit(t.TempDir(), "bad-command", nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,6 +169,72 @@ func TestManagerGetUnknownJob(t *testing.T) {
 	}
 }
 
+func TestManagerSubmitUsesIdempotencyKey(t *testing.T) {
+	manager := newTestManager(t)
+	first, created, err := manager.Submit("/workspace", "echo", []string{"one"}, "request-1")
+	if err != nil || !created {
+		t.Fatalf("first Submit = (%#v, %t, %v), want created job", first, created, err)
+	}
+
+	retry, created, err := manager.Submit("/other", "git", []string{"different"}, "request-1")
+	if err != nil {
+		t.Fatalf("retry Submit returned error: %v", err)
+	}
+	if created {
+		t.Fatal("retry created a second job")
+	}
+	if retry.ID != first.ID {
+		t.Fatalf("retry ID = %q, want original ID %q", retry.ID, first.ID)
+	}
+
+	other, created, err := manager.Submit("/workspace", "echo", []string{"one"}, "request-2")
+	if err != nil || !created {
+		t.Fatalf("different key Submit = (%#v, %t, %v), want new job", other, created, err)
+	}
+	if other.ID == first.ID {
+		t.Fatal("different idempotency keys returned the same job ID")
+	}
+}
+
+func TestManagerConcurrentSubmitWithSameIdempotencyKeyCreatesOneJob(t *testing.T) {
+	manager := newTestManager(t)
+	const submissions = 32
+	jobIDs := make(chan string, submissions)
+	var wait sync.WaitGroup
+	for range submissions {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			job, _, err := manager.Submit("/workspace", "echo", []string{"hello"}, "same-key")
+			if err != nil {
+				jobIDs <- "error: " + err.Error()
+				return
+			}
+			jobIDs <- job.ID
+		}()
+	}
+	wait.Wait()
+	close(jobIDs)
+
+	var firstID string
+	for id := range jobIDs {
+		if len(id) >= 7 && id[:7] == "error: " {
+			t.Fatal(id)
+		}
+		if firstID == "" {
+			firstID = id
+		} else if id != firstID {
+			t.Fatalf("concurrent submission returned job IDs %q and %q", firstID, id)
+		}
+	}
+	manager.mu.RLock()
+	jobCount := len(manager.jobs)
+	manager.mu.RUnlock()
+	if jobCount != 1 {
+		t.Fatalf("manager stored %d jobs, want 1", jobCount)
+	}
+}
+
 func TestManagerSupportsConcurrentSubmitAndGet(t *testing.T) {
 	manager := newTestManager(t)
 	const count = 40
@@ -179,7 +245,7 @@ func TestManagerSupportsConcurrentSubmitAndGet(t *testing.T) {
 		wait.Add(1)
 		go func() {
 			defer wait.Done()
-			job, err := manager.Submit(t.TempDir(), "echo", []string{"hello"})
+			job, _, err := manager.Submit(t.TempDir(), "echo", []string{"hello"}, "")
 			if err != nil {
 				errorsFound <- err
 				return

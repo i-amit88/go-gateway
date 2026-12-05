@@ -38,26 +38,29 @@ func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "command is required", http.StatusBadRequest)
 		return
 	}
-	job, err := h.manager.Submit(
+	job, created, err := h.manager.Submit(
 		request.Directory,
 		request.Command,
 		request.Args,
+		r.Header.Get("Idempotency-Key"),
 	)
 	if err != nil {
 		http.Error(w, "could not save job", http.StatusInternalServerError)
 		return
 	}
-	if err := h.worker.Enqueue(job.ID); err != nil {
-		_ = h.manager.Update(job.ID, StatusFailed, nil, err.Error())
+	if created {
+		if err := h.worker.Enqueue(job.ID); err != nil {
+			_ = h.manager.Update(job.ID, StatusFailed, nil, err.Error())
 
-		if errors.Is(err, ErrQueueFull) {
-			w.Header().Set("Retry-After", "1")
-			http.Error(w, "job queue is full", http.StatusTooManyRequests)
+			if errors.Is(err, ErrQueueFull) {
+				w.Header().Set("Retry-After", "1")
+				http.Error(w, "job queue is full", http.StatusTooManyRequests)
+				return
+			}
+
+			http.Error(w, "could not enqueue job", http.StatusInternalServerError)
 			return
 		}
-
-		http.Error(w, "could not enqueue job", http.StatusInternalServerError)
-		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
