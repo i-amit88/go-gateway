@@ -82,7 +82,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("load jobs: %v", err)
 	}
-	jobWorker := jobs.NewWorker(jobManager, executor, 16)
+	queuedJobIDs, err := jobManager.Recover()
+	if err != nil {
+		log.Fatalf("recover jobs: %v", err)
+	}
+	jobWorker := jobs.NewWorker(jobManager, executor, len(queuedJobIDs)+16)
+	if err := jobWorker.EnqueueRecovered(queuedJobIDs); err != nil {
+		log.Fatalf("enqueue recovered jobs: %v", err)
+	}
 
 	workerContext, stopWorker := context.WithCancel(context.Background())
 	defer stopWorker()
@@ -134,6 +141,9 @@ func main() {
 			log.Printf("graceful shutdown failed: %v", err)
 		}
 		stopWorker()
+		if err := jobWorker.Wait(shutdownCtx); err != nil {
+			log.Printf("worker shutdown timed out: %v", err)
+		}
 
 	case err := <-serverErr:
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {

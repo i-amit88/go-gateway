@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -102,5 +103,77 @@ func TestManagerRestoresIdempotencyKeyAfterRestart(t *testing.T) {
 	}
 	if created || retry.ID != first.ID {
 		t.Fatalf("retry after restart = (%#v, %t), want original job %q", retry, created, first.ID)
+	}
+}
+
+func TestManagerRecoversQueuedAndInterruptedJobs(t *testing.T) {
+	storage := NewJSONFileStorage(filepath.Join(t.TempDir(), "jobs.json"))
+	manager, err := NewManager(storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, _, err := manager.Submit("/workspace", "echo", []string{"queued"}, "queued-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	running, _, err := manager.Submit("/workspace", "echo", []string{"running"}, "running-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Update(running.ID, StatusRunning, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted, err := NewManager(storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queuedIDs, err := restarted.Recover()
+	if err != nil {
+		t.Fatalf("Recover returned error: %v", err)
+	}
+	if len(queuedIDs) != 1 || queuedIDs[0] != queued.ID {
+		t.Fatalf("recovered queued IDs = %#v, want [%q]", queuedIDs, queued.ID)
+	}
+	executed := make(chan session.CommandResult, 1)
+	worker := NewWorker(restarted, &recordingExecutor{
+		called: executed,
+		result: session.CommandResult{Output: "resumed", ExitCode: 0},
+	}, len(queuedIDs)+1)
+	if err := worker.EnqueueRecovered(queuedIDs); err != nil {
+		t.Fatalf("EnqueueRecovered returned error: %v", err)
+	}
+	workerContext, stopWorker := context.WithCancel(context.Background())
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		worker.Run(workerContext)
+	}()
+	waitForStatus(t, restarted, queued.ID, StatusSucceeded)
+	stopWorker()
+	<-workerDone
+	select {
+	case <-executed:
+	default:
+		t.Fatal("recovered queued job was not executed")
+	}
+	interrupted, err := restarted.Get(running.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if interrupted.Status != StatusFailed || interrupted.Error != "job interrupted by gateway restart" || interrupted.FinishedAt == nil {
+		t.Fatalf("interrupted job recovery = %#v", interrupted)
+	}
+
+	loadedAgain, err := NewManager(storage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	persisted, err := loadedAgain.Get(running.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if persisted.Status != StatusFailed || persisted.FinishedAt == nil {
+		t.Fatalf("recovered failure was not persisted: %#v", persisted)
 	}
 }

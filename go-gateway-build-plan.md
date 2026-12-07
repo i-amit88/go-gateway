@@ -96,10 +96,10 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 - [x] **Improve** · Fill the queue and return `429` with `Retry-After`.
 - [x] **Improve** · Add durable job records in a JSON snapshot configured by `JOB_STORAGE_PATH`.
 - [x] **Improve** · Persist idempotency keys with job records and return the original job for retries without enqueueing it again.
-- [ ] **Improve** · Recover queued jobs on restart and mark interrupted running jobs failed.
-- [ ] **Improve** · Share execution capacity with synchronous queries and drain workers on shutdown.
-- [x] **Verify** · Tests cover same-key retries, different keys, concurrent same-key submissions, no duplicate enqueue, and idempotency after restart, as well as job persistence and storage errors. `go test ./...` passes. Restart re-enqueue/recovery remains for a later step. Add callbacks, artifacts, and retention as separate passes as integrations need them.
-- [ ] **Stage complete**
+- [x] **Improve** · Recover queued jobs on restart and mark interrupted running jobs failed.
+- [x] **Improve** · Share the command executor limit with synchronous commands and drain accepted worker jobs during graceful shutdown.
+- [x] **Verify** · Tests cover queued-job recovery and execution, interrupted-running-job failure and persistence, worker draining and wait deadlines. The worker and synchronous handler use the same limited executor in gateway startup. `go test ./...` and `go test -race ./internal/jobs` pass.
+- [x] **Stage complete**
 - **Go practice.** Goroutines, channels, worker shutdown, and state transitions.
 
 ## Stage 7 — MCP codebase query

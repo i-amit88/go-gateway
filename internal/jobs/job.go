@@ -159,3 +159,35 @@ func (m *Manager) saveLocked() error {
 	}
 	return m.storage.Save(snapshot)
 }
+
+func (m *Manager) Recover() ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	previousJobs := make(map[string]Job, len(m.jobs))
+	for id, job := range m.jobs {
+		previousJobs[id] = job
+	}
+
+	now := time.Now().UTC()
+	queuedIDs := make([]string, 0)
+	for id, job := range m.jobs {
+		switch job.Status {
+		case StatusQueued:
+			queuedIDs = append(queuedIDs, id)
+		case StatusRunning:
+			job.Status = StatusFailed
+			job.Error = "job interrupted by gateway restart"
+			job.FinishedAt = &now
+			m.jobs[id] = job
+		}
+	}
+
+	if err := m.saveLocked(); err != nil {
+		m.jobs = previousJobs
+		return nil, err
+	}
+
+	return queuedIDs, nil
+
+}

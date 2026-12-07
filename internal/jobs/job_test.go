@@ -148,6 +148,54 @@ func TestWorkerEnqueueReportsFullQueue(t *testing.T) {
 	}
 }
 
+func TestWorkerDrainsAcceptedJobsBeforeWaitReturns(t *testing.T) {
+	manager := newTestManager(t)
+	executed := make(chan session.CommandResult, 1)
+	executor := &recordingExecutor{
+		called: executed,
+		result: session.CommandResult{Output: "completed", ExitCode: 0},
+	}
+	worker := NewWorker(manager, executor, 1)
+	job, _, err := manager.Submit(t.TempDir(), "echo", []string{"hello"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := worker.Enqueue(job.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go worker.Run(ctx)
+	cancel()
+
+	waitContext, stopWaiting := context.WithTimeout(context.Background(), time.Second)
+	defer stopWaiting()
+	if err := worker.Wait(waitContext); err != nil {
+		t.Fatalf("Wait returned error: %v", err)
+	}
+	select {
+	case <-executed:
+	default:
+		t.Fatal("worker returned before draining the accepted job")
+	}
+	finished, err := manager.Get(job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.Status != StatusSucceeded {
+		t.Fatalf("job status after worker drain = %q, want succeeded", finished.Status)
+	}
+}
+
+func TestWorkerWaitHonorsContextDeadline(t *testing.T) {
+	worker := NewWorker(newTestManager(t), &recordingExecutor{}, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+	defer cancel()
+	if err := worker.Wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Wait error = %v, want deadline exceeded", err)
+	}
+}
+
 func waitForStatus(t *testing.T, manager *Manager, id string, want Status) {
 	t.Helper()
 	deadline := time.Now().Add(time.Second)
