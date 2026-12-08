@@ -13,6 +13,7 @@ import (
 type fakeCommandExecutor struct {
 	result     CommandResult
 	err        error
+	calls      int
 	workingDir string
 	command    string
 	args       []string
@@ -24,6 +25,7 @@ func (f *fakeCommandExecutor) Execute(
 	command string,
 	args []string,
 ) (CommandResult, error) {
+	f.calls++
 	f.workingDir = workingDir
 	f.command = command
 	f.args = args
@@ -95,31 +97,31 @@ func TestSessionHandlerCommandReturnsNotFoundForMissingSession(t *testing.T) {
 }
 
 func TestSessionHandlerCommandRejectsInvalidInput(t *testing.T) {
-	manager := NewMemorySessionManager()
-	created, err := manager.Create(context.Background(), t.TempDir())
-	if err != nil {
-		t.Fatalf("create session: %v", err)
-	}
-
-	handler := NewSessionHandler(manager, &fakeCommandExecutor{}, time.Second)
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /sessions/{id}/commands", handler.Command)
-
 	tests := []struct {
 		name string
 		body string
 	}{
 		{name: "invalid JSON", body: `{"command":`},
 		{name: "missing command", body: `{"args":["hello"]}`},
+		{name: "unknown field", body: `{"command":"echo","shell":true}`},
+		{name: "multiple JSON values", body: `{"command":"echo"}{"command":"go"}`},
+		{name: "OpenCode-only fields", body: `{"command":"echo","agent":"code-searcher"}`},
+		{name: "too many arguments", body: `{"command":"echo","args":["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20","21","22","23","24","25","26","27","28","29","30","31","32","33"]}`},
+		{name: "argument too long", body: `{"command":"echo","args":["` + strings.Repeat("x", maxCommandArgBytes+1) + `"]}`},
 	}
+	manager := NewMemorySessionManager()
+	created, err := manager.Create(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	executor := &fakeCommandExecutor{}
+	handler := NewSessionHandler(manager, executor, time.Second)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /sessions/{id}/commands", handler.Command)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			req := httptest.NewRequest(
-				http.MethodPost,
-				"/sessions/"+created.ID+"/commands",
-				strings.NewReader(tt.body),
-			)
+			req := httptest.NewRequest(http.MethodPost, "/sessions/"+created.ID+"/commands", strings.NewReader(tt.body))
 			res := httptest.NewRecorder()
 			mux.ServeHTTP(res, req)
 
@@ -127,6 +129,9 @@ func TestSessionHandlerCommandRejectsInvalidInput(t *testing.T) {
 				t.Fatalf("expected status 400, got %d", res.Code)
 			}
 		})
+	}
+	if executor.calls != 0 {
+		t.Fatalf("executor called %d times for invalid requests, want 0", executor.calls)
 	}
 }
 

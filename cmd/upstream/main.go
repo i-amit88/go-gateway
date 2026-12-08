@@ -1,25 +1,24 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"time"
 )
 
 func helloHandler(w http.ResponseWriter, r *http.Request) {
-	fmt.Fprintln(w, "hello from upstream")
+	_, _ = w.Write([]byte("hello from upstream\n"))
 }
 func echoHandler(w http.ResponseWriter, r *http.Request) {
-	body, err := io.ReadAll(r.Body)
-
-	if err != nil {
-		http.Error(w, "failed to read request body", http.StatusBadRequest)
-		return
-	}
-
-	w.Write(body)
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Method   string              `json:"method"`
+		Path     string              `json:"path"`
+		Query    map[string][]string `json:"query"`
+		RawQuery string              `json:"raw_query"`
+	}{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), RawQuery: r.URL.RawQuery})
 }
 
 func slowHandler(w http.ResponseWriter, r *http.Request) {
@@ -37,17 +36,19 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprintln(w, "OK")
 }
 
-func main() {
+func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("/hello", helloHandler)
 	mux.HandleFunc("/echo", echoHandler)
 	mux.HandleFunc("/slow", slowHandler)
-	http.HandleFunc("/health", healthHandler)
+	mux.HandleFunc("/health", healthHandler)
+	return mux
+}
 
+func main() {
 	log.Println("upstream starting on :9090")
-	if err := http.ListenAndServe(":9090", mux); err != nil {
-		log.Fatal("error staring server for upstream")
+	if err := http.ListenAndServe(":9090", newMux()); err != nil {
+		log.Fatalf("error starting server for upstream: %v", err)
 	}
-
 }

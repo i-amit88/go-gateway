@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -159,9 +160,33 @@ func TestQueryCodebasePropagatesCancellationToRunner(t *testing.T) {
 	}
 }
 
+func TestQueryCodebaseMapsUpstreamFailureToToolError(t *testing.T) {
+	handler := NewHandler(failingRunner{}, t.TempDir(), time.Second)
+	result, _, err := handler.query(context.Background(), nil, queryInput{Query: "find the router"})
+	if err != nil {
+		t.Fatalf("query returned protocol error: %v", err)
+	}
+	if !result.IsError {
+		t.Fatal("upstream failure was not marked as a tool error")
+	}
+	got := result.Content[0].(*sdk.TextContent).Text
+	if !strings.Contains(got, "check OpenCode availability") {
+		t.Errorf("tool error = %q, want actionable guidance", got)
+	}
+	if strings.Contains(got, "upstream-secret") {
+		t.Errorf("tool error leaked internal upstream detail: %q", got)
+	}
+}
+
 type cancelAwareRunner struct {
 	started chan struct{}
 	cleaned chan struct{}
+}
+
+type failingRunner struct{}
+
+func (failingRunner) Run(context.Context, string, string, session.CommandRequest) ([]byte, error) {
+	return nil, errors.New("upstream-secret")
 }
 
 func (r *cancelAwareRunner) Run(ctx context.Context, _ string, _ string, _ session.CommandRequest) ([]byte, error) {

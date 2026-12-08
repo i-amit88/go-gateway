@@ -10,12 +10,17 @@ import (
 )
 
 type Handler struct {
-	manager *Manager
-	worker  *Worker
+	manager       *Manager
+	worker        *Worker
+	workspaceRoot string
 }
 
-func NewHandler(manager *Manager, worker *Worker) *Handler {
-	return &Handler{manager: manager, worker: worker}
+func NewHandler(manager *Manager, worker *Worker, workspaceRoot ...string) *Handler {
+	root := ""
+	if len(workspaceRoot) > 0 {
+		root = workspaceRoot[0]
+	}
+	return &Handler{manager: manager, worker: worker, workspaceRoot: root}
 }
 
 func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
@@ -30,7 +35,13 @@ func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := session.ValidateWorkingDir(request.Directory); err != nil {
+	var directoryErr error
+	if h.workspaceRoot != "" {
+		directoryErr = session.ValidateWorkingDirWithin(request.Directory, h.workspaceRoot)
+	} else {
+		directoryErr = session.ValidateWorkingDir(request.Directory)
+	}
+	if directoryErr != nil {
 		http.Error(w, "invalid working directory", http.StatusBadRequest)
 		return
 	}

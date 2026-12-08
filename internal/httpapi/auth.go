@@ -11,7 +11,7 @@ func WithAPIKey(expectedKey string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		providedKey := r.Header.Get(APIKeyHeader)
 
-		if subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) != 1 {
+		if expectedKey == "" || subtle.ConstantTimeCompare([]byte(providedKey), []byte(expectedKey)) != 1 {
 			http.Error(
 				w,
 				"unauthorized",

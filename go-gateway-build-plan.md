@@ -4,7 +4,7 @@ The finish line is a Go gateway that authenticates callers, manages sessions, ta
 
 ## Current progress
 
-HTTP routing, API-key middleware, session persistence, and synchronous command execution are in place. Close the remaining checks in Stages 1–4 before starting the OpenCode integration.
+Stages 1–7 have implementation and local verification checks completed. Stages 8–9 remain. A live OpenCode/Compose smoke test is still a deployment check.
 
 ## How to track progress
 
@@ -22,7 +22,7 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 ## Stage 1 — HTTP gateway and fake upstream
 
 - [x] **Build** · Start `cmd/gateway` with `net/http` and a tiny `cmd/upstream` with an echo handler.
-- [ ] **Improve** · Add a fixture response that echoes the request path and query.
+- [x] **Improve** · Add a fixture response that echoes the request path and query.
 - [x] **Build** · Connect them through `/proxy/` using `httputil.ReverseProxy`.
 - [x] **Build** · Add `/live` and `/ready`, with readiness checking the upstream.
 - [x] **Improve** · Stop the upstream and follow the error from the transport to the response.
@@ -30,20 +30,20 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 - [x] **Improve** · Limit request body sizes and set a proxy timeout.
 - [x] **Improve** · Add request logging and panic recovery.
 - [x] **Improve** · Handle graceful HTTP shutdown.
-- [ ] **Improve** · Register the fake upstream’s `/health` on the same mux passed to `ListenAndServe`. The gateway probes that route, but the fake currently registers it on the default mux.
-- [ ] **Verify** · The fake receives the expected path and query, a stopped upstream makes readiness fail while liveness stays healthy, and a slow upstream gets a bounded response.
-- [ ] **Stage complete**
+- [x] **Improve** · Register the fake upstream’s `/health` on the same mux passed to `ListenAndServe`.
+- [x] **Verify** · Tests confirm the fixture receives the expected path and query, readiness fails while liveness stays healthy after the upstream stops, and a slow upstream returns a bounded timeout response.
+- [x] **Stage complete**
 - **Go practice.** `http.Handler`, `http.ServeMux`, `httptest`, and request contexts. See `cmd/gateway/main.go` and `internal/httpapi/`.
 
 ## Stage 2 — API-key authentication
 
 - [x] **Build** · Read an API key from configuration and protect one route with middleware.
 - [x] **Build** · Accept the API key in the `X-API-Key` header.
-- [ ] **Improve** · Inventory the routes and decide which are public.
-- [ ] **Improve** · Apply the route policy to the routes that exist. In the gateway router, `/admin` and session commands already use the API-key middleware.
+- [x] **Improve** · Inventory the routes: `/health`, `/live`, and `/ready` are public. `/admin`, `/proxy/`, all session routes, OpenCode commands, jobs, and `/codemcp` require `X-API-Key`.
+- [x] **Improve** · Apply the route policy to every existing protected route, including session create/get/delete and proxy requests.
 - [x] **Improve** · Keep credentials out of logs and fail startup when a required secret is missing.
-- [ ] **Verify** · Absent and invalid credentials cannot reach protected handlers, valid credentials can, and deliberately public health checks remain accessible.
-- [ ] **Stage complete**
+- [x] **Verify** · Router tests check absent and invalid keys on protected routes, valid authenticated requests, and public health checks.
+- [x] **Stage complete**
 - **Go practice.** Middleware composition, configuration validation, and table-driven tests. See `internal/httpapi/auth.go` and `router.go`.
 
 ## Stage 3 — Sessions and JSON persistence
@@ -52,27 +52,27 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 - [x] **Build** · Store IDs, status, workdir, and timestamps in memory.
 - [x] **Build** · Exercise the full lifecycle with an HTTP test.
 - [x] **Improve** · Add a concurrent session-creation test.
-- [ ] **Verify** · Run the race detector.
+- [x] **Verify** · `go test -race ./...` passes after adding concurrent session persistence.
 - [x] **Improve** · Add a storage interface and a JSON snapshot at `SESSION_STORAGE_PATH`.
 - [x] **Improve** · Load it at startup, use temp-file-plus-rename writes, and coordinate mutations so a failed save cannot leave memory reporting an uncommitted change.
 - [x] **Improve** · Treat a missing file as empty and surface corrupt data at startup.
-- [ ] **Verify** · A created session survives restart, a deleted session stays deleted, and a simulated write error leaves the previous state usable. Verify that workdirs are confined to the fixture workspace.
-- [ ] **Stage complete**
+- [x] **Verify** · Tests confirm created sessions survive restart, deleted sessions stay deleted, failed writes preserve committed state, uncommitted changes are not visible, and session/job workdirs stay inside `CODE_DIRECTORY` including symlink checks.
+- [x] **Stage complete**
 - **Go practice.** Structs, interfaces, mutexes, JSON, and error wrapping. See `internal/session/memory.go`, `storage.go`, `file_storage.go`, and the persistence tests. Session files hold metadata.
 
 ## Stage 4 — Synchronous command execution
 
 - [x] **Build** · Connect `POST /sessions/{id}/commands` to a fake executor.
 - [x] **Build** · Then run one harmless local fixture command through `exec.CommandContext`, using an executable and argument vector in the session's workdir.
-- [ ] **Improve** · Exercise success, nonzero exit, launch error, timeout, and cancellation.
+- [x] **Improve** · Exercise success, nonzero exit, launch error, timeout, and cancellation.
 - [x] **Improve** · Add an executable allowlist.
 - [x] **Improve** · Limit concurrent command executions.
-- [ ] **Improve** · Restrict allowed operations and arguments.
-- [ ] **Improve** · Bound command output.
+- [x] **Improve** · Restrict operations and arguments in the gateway executor to fixture-safe `echo`, `go version`, `git status --short`, and `git rev-parse --short HEAD` commands.
+- [x] **Improve** · Bound captured stdout/stderr to 64 KiB and report when output was truncated.
 - [x] **Improve** · Check that the semaphore slot is released on every outcome.
-- [ ] **Improve** · Keep this local exercise on a trusted fixture.
-- [ ] **Verify** · An authenticated request returns the expected output and exit code, invalid input is rejected before execution, and a canceled or failed command leaves capacity for the next request.
-- [ ] **Stage complete**
+- [x] **Improve** · Keep local commands and background jobs inside the configured trusted `CODE_DIRECTORY` fixture.
+- [x] **Verify** · Tests confirm authenticated command output and exit code, reject invalid input before execution, cover timeout/cancellation/failure, and verify limiter capacity returns after each outcome. `go test ./...` and `go test -race ./...` pass.
+- [x] **Stage complete**
 - **Go practice.** Context propagation, subprocess errors, and semaphore ownership. See `internal/session/command_executor.go`, `limiter.go`, and `session_handlers.go`.
 
 ## Stage 5 — OpenCode session and command lifecycle
@@ -104,15 +104,15 @@ From the module root, use `go test ./...` at each checkpoint and `go test -race 
 
 ## Stage 7 — MCP codebase query
 
-- [ ] **Build** · Serve one `query_codebase` tool at `/codemcp` backed by a fake result.
-- [ ] **Build** · Use an MCP client to initialize, list tools, and call the tool.
-- [ ] **Build** · Connect it to the Stage 5 lifecycle with a small fixture query.
-- [ ] **Improve** · Validate query length and input shape, map upstream failures to useful tool errors, and keep internal reasoning out of tool responses.
-- [ ] **Improve** · Exercise authentication, cancellation, and cleanup through the MCP transport.
-- [ ] **Verify** · Check that HTTP deadlines let MCP responses stream and that cancellation still stops upstream work.
-- [ ] **Improve** · Add other MCP proxies only as individual follow-on passes when needed.
-- [ ] **Verify** · A real MCP client discovers the tool and answers a question about the fixture repo, and malformed input or upstream failure yields a usable error without leaving active work behind.
-- [ ] **Stage complete**
+- [x] **Build** · Serve one `query_codebase` tool at `/codemcp` over MCP Streamable HTTP.
+- [x] **Build** · Use the official Go MCP client in tests to initialize, list tools, and call the tool.
+- [x] **Build** · Connect the tool to the Stage 5 OpenCode create → command → dispose lifecycle with a fixture query.
+- [x] **Improve** · Validate query length and input shape, return useful tool errors for upstream failures, and remove reasoning parts from responses.
+- [x] **Improve** · Protect the MCP route with the API key, propagate cancellation to query execution, and retain the Stage 5 cleanup behavior.
+- [x] **Verify** · Use the MCP Streamable HTTP transport and configured command deadline; the client test completes a query and cancellation tests confirm the query context reaches its runner.
+- [x] **Improve** · Keep other MCP proxies out of this single-tool stage; add them only as separate follow-on passes when needed.
+- [x] **Verify** · The official Go MCP client discovers the tool and gets a fixture answer; tests cover invalid input, upstream errors, reasoning removal, authentication, and OpenCode lifecycle cleanup on success.
+- [x] **Stage complete**
 - **Go practice.** Transport and tool boundaries, JSON schemas, and integration testing.
 
 ## Stage 8 — Repository sync and maintenance

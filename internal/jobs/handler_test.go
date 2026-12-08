@@ -76,6 +76,23 @@ func TestHandlerSubmitRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestHandlerSubmitRejectsDirectoryOutsideConfiguredWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	manager, err := NewManager(nil, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(manager, NewWorker(manager, &recordingExecutor{}, 1), workspace)
+	request := httptest.NewRequest(http.MethodPost, "/jobs", strings.NewReader(
+		`{"directory":"`+t.TempDir()+`","command":"echo","args":["hello"]}`,
+	))
+	response := httptest.NewRecorder()
+	handler.Submit(response, request)
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("submit status = %d, want 400", response.Code)
+	}
+}
+
 func TestHandlerSubmitReturnsRetryAfterWhenQueueIsFull(t *testing.T) {
 	manager := newTestManager(t)
 	worker := NewWorker(manager, &recordingExecutor{}, 1)

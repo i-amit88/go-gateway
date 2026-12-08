@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -37,15 +38,21 @@ type Job struct {
 
 type Manager struct {
 	// The read-write mutex allows concurrent reads and protects writes.
-	mu      sync.RWMutex
-	jobs    map[string]Job
-	storage Storage
+	mu            sync.RWMutex
+	jobs          map[string]Job
+	storage       Storage
+	workspaceRoot string
 }
 
-func NewManager(storage Storage) (*Manager, error) {
+func NewManager(storage Storage, workspaceRoot ...string) (*Manager, error) {
+	root := ""
+	if len(workspaceRoot) > 0 {
+		root = workspaceRoot[0]
+	}
 	manager := &Manager{
-		jobs:    make(map[string]Job),
-		storage: storage,
+		jobs:          make(map[string]Job),
+		storage:       storage,
+		workspaceRoot: root,
 	}
 
 	if storage == nil {
@@ -57,6 +64,11 @@ func NewManager(storage Storage) (*Manager, error) {
 		return nil, err
 	}
 	for _, job := range savedJobs {
+		if root != "" {
+			if err := session.ValidateWorkingDirWithin(job.Directory, root); err != nil {
+				return nil, fmt.Errorf("stored job %q has invalid working directory: %w", job.ID, err)
+			}
+		}
 		manager.jobs[job.ID] = job
 	}
 	return manager, nil
@@ -68,6 +80,11 @@ func (m *Manager) Submit(
 	args []string,
 	idempotencyKey string,
 ) (Job, bool, error) {
+	if m.workspaceRoot != "" {
+		if err := session.ValidateWorkingDirWithin(directory, m.workspaceRoot); err != nil {
+			return Job{}, false, err
+		}
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

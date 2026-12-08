@@ -174,3 +174,40 @@ func TestLimitedCommandExecutorReleasesAfterExecutionError(t *testing.T) {
 	}
 	release()
 }
+
+func TestLimitedCommandExecutorReleasesSlotAfterSuccessAndCancellation(t *testing.T) {
+	tests := []struct {
+		name    string
+		cancel  bool
+		wantErr bool
+	}{
+		{name: "success"},
+		{name: "canceled during execution", cancel: true, wantErr: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			limiter, err := NewSemaphoreLimiter(1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			executor := NewLimitedCommandExecutor(commandExecutorFunc(func(ctx context.Context, _ string, _ string, _ []string) (CommandResult, error) {
+				if test.cancel {
+					cancel()
+					return CommandResult{}, ctx.Err()
+				}
+				return CommandResult{Output: "ok"}, nil
+			}), limiter)
+			_, err = executor.Execute(ctx, t.TempDir(), "echo", nil)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("Execute error = %v, wantErr %t", err, test.wantErr)
+			}
+			release, err := limiter.Acquire(context.Background())
+			if err != nil {
+				t.Fatalf("limiter slot remained occupied after %s: %v", test.name, err)
+			}
+			release()
+		})
+	}
+}

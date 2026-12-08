@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 )
@@ -145,5 +146,43 @@ func TestValidateWorkingDirRejectsInvalidPaths(t *testing.T) {
 				t.Fatalf("expected ErrInvalidWorkingDir, got %v", err)
 			}
 		})
+	}
+}
+
+func TestValidateWorkingDirWithinAllowsWorkspaceAndRejectsOutsidePaths(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "repo")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateWorkingDirWithin(inside, root); err != nil {
+		t.Fatalf("workspace child rejected: %v", err)
+	}
+	if err := ValidateWorkingDirWithin(t.TempDir(), root); !errors.Is(err, ErrInvalidWorkingDir) {
+		t.Fatalf("outside workspace error = %v, want ErrInvalidWorkingDir", err)
+	}
+
+	outside := t.TempDir()
+	link := filepath.Join(root, "linked-outside")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := ValidateWorkingDirWithin(link, root); !errors.Is(err, ErrInvalidWorkingDir) {
+		t.Fatalf("symlink outside workspace error = %v, want ErrInvalidWorkingDir", err)
+	}
+}
+
+func TestMemorySessionManagerConfinesWorkingDirectories(t *testing.T) {
+	root := t.TempDir()
+	inside := filepath.Join(root, "repo")
+	if err := os.Mkdir(inside, 0700); err != nil {
+		t.Fatal(err)
+	}
+	manager := NewMemorySessionManager(root)
+	if _, err := manager.Create(context.Background(), inside); err != nil {
+		t.Fatalf("create inside workspace: %v", err)
+	}
+	if _, err := manager.Create(context.Background(), t.TempDir()); !errors.Is(err, ErrInvalidWorkingDir) {
+		t.Fatalf("create outside workspace error = %v, want ErrInvalidWorkingDir", err)
 	}
 }

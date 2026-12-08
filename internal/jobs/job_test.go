@@ -75,6 +75,21 @@ func TestManagerSubmitAndGet(t *testing.T) {
 	}
 }
 
+func TestManagerConfinesJobsToWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	inside := t.TempDir()
+	manager, err := NewManager(nil, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := manager.Submit(inside, "echo", []string{"hello"}, ""); !errors.Is(err, session.ErrInvalidWorkingDir) {
+		t.Fatalf("outside workspace error = %v, want ErrInvalidWorkingDir", err)
+	}
+	if _, _, err := manager.Submit(workspace, "echo", []string{"hello"}, ""); err != nil {
+		t.Fatalf("workspace root rejected: %v", err)
+	}
+}
+
 func TestWorkerRunsJobAndUpdatesStatus(t *testing.T) {
 	manager := newTestManager(t)
 	executor := &recordingExecutor{

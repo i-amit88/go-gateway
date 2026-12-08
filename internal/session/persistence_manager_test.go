@@ -67,6 +67,29 @@ func TestPersistentManagerSavesDeletedSession(t *testing.T) {
 	}
 }
 
+func TestPersistentManagerDeletedSessionStaysDeletedAfterRestart(t *testing.T) {
+	storage := NewJSONFileStorage(filepath.Join(t.TempDir(), "sessions.json"))
+	manager, err := NewPersistentSessionManager(context.Background(), storage)
+	if err != nil {
+		t.Fatalf("create manager: %v", err)
+	}
+	created, err := manager.Create(context.Background(), t.TempDir())
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if err := manager.Delete(context.Background(), created.ID); err != nil {
+		t.Fatalf("delete session: %v", err)
+	}
+
+	restarted, err := NewPersistentSessionManager(context.Background(), storage)
+	if err != nil {
+		t.Fatalf("restart manager: %v", err)
+	}
+	if _, err := restarted.Get(context.Background(), created.ID); !errors.Is(err, ErrSessionNotFound) {
+		t.Fatalf("deleted session after restart error = %v, want ErrSessionNotFound", err)
+	}
+}
+
 func TestPersistentManagerLoadsSessionsAfterRestart(t *testing.T) {
 	storage := NewJSONFileStorage(
 		filepath.Join(t.TempDir(), "sessions.json"),
@@ -99,6 +122,20 @@ func TestPersistentManagerLoadsSessionsAfterRestart(t *testing.T) {
 	}
 	if loaded.WorkingDir != workingDir {
 		t.Fatalf("expected working directory %q, got %q", workingDir, loaded.WorkingDir)
+	}
+}
+
+func TestPersistentManagerRejectsStoredWorkingDirectoryOutsideWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	outside := t.TempDir()
+	storage := NewJSONFileStorage(filepath.Join(t.TempDir(), "sessions.json"))
+	if err := storage.Save(context.Background(), []Session{{
+		ID: "legacy-outside", Status: SessionCreated, WorkingDir: outside,
+	}}); err != nil {
+		t.Fatalf("save session fixture: %v", err)
+	}
+	if _, err := NewPersistentSessionManager(context.Background(), storage, workspace); !errors.Is(err, ErrInvalidWorkingDir) {
+		t.Fatalf("startup error = %v, want invalid stored working directory", err)
 	}
 }
 

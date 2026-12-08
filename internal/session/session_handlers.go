@@ -4,8 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"time"
+)
+
+const (
+	maxCommandRequestBytes = 64 << 10
+	maxCommandArgs         = 32
+	maxCommandArgBytes     = 1024
 )
 
 // this is the handler which will get any implementation like memory from main gateway code
@@ -125,14 +133,34 @@ func (h *SessionHandler) Command(
 	}
 
 	var request CommandRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxCommandRequestBytes))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&request); err != nil {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		http.Error(w, "request body must contain one JSON object", http.StatusBadRequest)
+		return
+	}
 
-	if request.Command == "" {
+	if strings.TrimSpace(request.Command) == "" {
 		http.Error(w, "command is required", http.StatusBadRequest)
 		return
+	}
+	if request.Arguments != "" || request.Agent != "" || request.Model != "" || request.Variant != "" || len(request.Parts) != 0 {
+		http.Error(w, "OpenCode fields are not accepted by the local command endpoint", http.StatusBadRequest)
+		return
+	}
+	if len(request.Args) > maxCommandArgs {
+		http.Error(w, "too many command arguments", http.StatusBadRequest)
+		return
+	}
+	for _, arg := range request.Args {
+		if len(arg) > maxCommandArgBytes {
+			http.Error(w, "command argument is too long", http.StatusBadRequest)
+			return
+		}
 	}
 
 	commandContext, cancel := context.WithTimeout(

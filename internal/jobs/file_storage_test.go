@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -175,5 +176,16 @@ func TestManagerRecoversQueuedAndInterruptedJobs(t *testing.T) {
 	}
 	if persisted.Status != StatusFailed || persisted.FinishedAt == nil {
 		t.Fatalf("recovered failure was not persisted: %#v", persisted)
+	}
+}
+
+func TestManagerRejectsStoredJobOutsideConfiguredWorkspace(t *testing.T) {
+	workspace := t.TempDir()
+	storage := NewJSONFileStorage(filepath.Join(t.TempDir(), "jobs.json"))
+	if err := storage.Save([]Job{{ID: "outside", Directory: t.TempDir(), Status: StatusQueued}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewManager(storage, workspace); !errors.Is(err, session.ErrInvalidWorkingDir) {
+		t.Fatalf("startup error = %v, want invalid stored working directory", err)
 	}
 }

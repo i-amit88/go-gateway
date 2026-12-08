@@ -62,6 +62,7 @@ func main() {
 	sessionManager, err := session.NewPersistentSessionManager(
 		context.Background(),
 		storage,
+		cfg.CodeDirectory,
 	)
 	if err != nil {
 		log.Fatalf("load sessions: %v", err)
@@ -73,15 +74,13 @@ func main() {
 		log.Fatalf("create command limiter: %v", err)
 	}
 
-	var executor session.CommandExecutor = session.NewOSCommandExecutor(
-		[]string{"echo", "go", "git"},
-	)
+	var executor session.CommandExecutor = session.NewLearningCommandExecutor()
 	executor = session.NewLimitedCommandExecutor(
 		executor,
 		commandLimiter,
 	)
 	jobStorage := jobs.NewJSONFileStorage(cfg.JobStoragePath)
-	jobManager, err := jobs.NewManager(jobStorage)
+	jobManager, err := jobs.NewManager(jobStorage, cfg.CodeDirectory)
 	if err != nil {
 		log.Fatalf("load jobs: %v", err)
 	}

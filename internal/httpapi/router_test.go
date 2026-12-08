@@ -57,7 +57,12 @@ func newSessionTestRouter(t *testing.T) http.Handler {
 		session.NewOpenCodeClient("http://localhost", http.DefaultClient),
 		manager,
 		worker,
+		t.TempDir(),
 	)
+}
+
+func addTestAPIKey(request *http.Request) {
+	request.Header.Set(APIKeyHeader, "test-key")
 }
 
 func TestHealthHandler(t *testing.T) {
@@ -150,6 +155,34 @@ func TestCodebaseMCPRouteRequiresAPIKey(t *testing.T) {
 	}
 }
 
+func TestOnlyHealthRoutesArePublic(t *testing.T) {
+	router := newSessionTestRouter(t)
+	for _, path := range []string{"/proxy/example", "/admin", "/sessions", "/sessions/session-id", "/sessions/session-id/commands", "/command", "/session/command", "/jobs", "/jobs/job-id", "/codemcp"} {
+		method := http.MethodPost
+		if path == "/admin" || path == "/sessions/session-id" || path == "/jobs/job-id" || path == "/proxy/example" {
+			method = http.MethodGet
+		}
+		for _, apiKey := range []string{"", "invalid-key"} {
+			request := httptest.NewRequest(method, path, strings.NewReader(`{}`))
+			if apiKey != "" {
+				request.Header.Set(APIKeyHeader, apiKey)
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized {
+				t.Errorf("API key %q on %s %s status = %d, want 401", apiKey, method, path, response.Code)
+			}
+		}
+	}
+	for _, path := range []string{"/health", "/live", "/ready"} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code == http.StatusUnauthorized {
+			t.Errorf("public route %s unexpectedly requires API key", path)
+		}
+	}
+}
+
 func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 	var receivedPath string
 
@@ -164,6 +197,7 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 	}
 	router := NewRouter(upstream, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
+	addTestAPIKey(req)
 	res := httptest.NewRecorder()
 
 	router.ServeHTTP(res, req)
@@ -179,6 +213,119 @@ func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 	if res.Body.String() != "response from upstream" {
 		t.Fatalf("unexpected response body %q", res.Body.String())
 	}
+}
+
+func TestProxyForwardsPathAndQueryToFakeUpstream(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(echoFixtureHandler))
+	defer upstream.Close()
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(proxy, time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
+	request := httptest.NewRequest(http.MethodGet, "/proxy/echo?repo=go-gateway&tag=one&tag=two", nil)
+	addTestAPIKey(request)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("proxy status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var echoed struct {
+		Path  string              `json:"path"`
+		Query map[string][]string `json:"query"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&echoed); err != nil {
+		t.Fatalf("decode upstream fixture: %v", err)
+	}
+	if echoed.Path != "/echo" || echoed.Query["repo"][0] != "go-gateway" || len(echoed.Query["tag"]) != 2 {
+		t.Fatalf("upstream got path/query %#v, want /echo and all query values", echoed)
+	}
+}
+
+func TestReadinessFailsAndLivenessRemainsHealthyWhenUpstreamStops(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	upstreamURL := upstream.URL
+	proxy := httputil.NewSingleHostReverseProxy(mustParseURL(t, upstreamURL))
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := NewRouter(proxy, time.Second, "test-key", func(ctx context.Context) error {
+		request, err := http.NewRequestWithContext(ctx, http.MethodGet, upstreamURL+"/health", nil)
+		if err != nil {
+			return err
+		}
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return fmt.Errorf("health returned HTTP %d", response.StatusCode)
+		}
+		return nil
+	}, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
+	upstream.Close()
+
+	live := httptest.NewRecorder()
+	router.ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/live", nil))
+	if live.Code != http.StatusOK {
+		t.Fatalf("live status = %d, want 200", live.Code)
+	}
+	ready := httptest.NewRecorder()
+	router.ServeHTTP(ready, httptest.NewRequest(http.MethodGet, "/ready", nil))
+	if ready.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ready status = %d, want 503", ready.Code)
+	}
+}
+
+func TestProxyTimeoutReturnsGatewayTimeout(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer upstream.Close()
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(mustParseURL(t, upstream.URL))
+	proxy.ErrorHandler = func(w http.ResponseWriter, _ *http.Request, _ error) {
+		http.Error(w, "upstream timeout", http.StatusGatewayTimeout)
+	}
+	router := NewRouter(proxy, 25*time.Millisecond, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
+	request := httptest.NewRequest(http.MethodGet, "/proxy/slow", nil)
+	addTestAPIKey(request)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusGatewayTimeout {
+		t.Fatalf("proxy timeout status = %d, want 504: %q", response.Code, response.Body.String())
+	}
+}
+
+func mustParseURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return parsed
+}
+
+func echoFixtureHandler(w http.ResponseWriter, r *http.Request) {
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"path":  r.URL.Path,
+		"query": r.URL.Query(),
+	})
 }
 
 func TestAdminRouteRejectsMissingAPIKey(t *testing.T) {
@@ -268,6 +415,7 @@ func TestRouterReturnsBadGatewayWhenUpstreamUnavailable(t *testing.T) {
 	}
 	router := NewRouter(proxy, 2*time.Second, "test-key", testReadyCheck, session.NewMemorySessionManager(), testCommandExecutor(), time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient), manager, jobs.NewWorker(manager, testCommandExecutor(), 4))
 	req := httptest.NewRequest(http.MethodGet, "/proxy/hello", nil)
+	addTestAPIKey(req)
 	res := httptest.NewRecorder()
 
 	router.ServeHTTP(res, req)
@@ -328,6 +476,7 @@ func TestCreateSessionRoute(t *testing.T) {
 		"/sessions",
 		strings.NewReader(`{"working_dir":"`+workingDir+`"}`),
 	)
+	addTestAPIKey(req)
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()
 
@@ -357,6 +506,7 @@ func TestCreateSessionRouteRejectsInvalidJSON(t *testing.T) {
 		"/sessions",
 		strings.NewReader(`{"working_dir":`),
 	)
+	addTestAPIKey(req)
 	res := httptest.NewRecorder()
 
 	router.ServeHTTP(res, req)
@@ -373,6 +523,7 @@ func TestCreateSessionRouteRequiresWorkingDirectory(t *testing.T) {
 		"/sessions",
 		strings.NewReader(`{}`),
 	)
+	addTestAPIKey(req)
 	res := httptest.NewRecorder()
 
 	router.ServeHTTP(res, req)
@@ -411,6 +562,7 @@ func TestGetAndDeleteSessionRoutes(t *testing.T) {
 		"/sessions/"+created.ID,
 		nil,
 	)
+	addTestAPIKey(getRequest)
 	getResponse := httptest.NewRecorder()
 	router.ServeHTTP(getResponse, getRequest)
 
@@ -423,6 +575,7 @@ func TestGetAndDeleteSessionRoutes(t *testing.T) {
 		"/sessions/"+created.ID,
 		nil,
 	)
+	addTestAPIKey(deleteRequest)
 	deleteResponse := httptest.NewRecorder()
 	router.ServeHTTP(deleteResponse, deleteRequest)
 
@@ -441,6 +594,7 @@ func TestSessionRoutesReturnNotFoundForUnknownID(t *testing.T) {
 	router := newSessionTestRouter(t)
 
 	getRequest := httptest.NewRequest(http.MethodGet, "/sessions/missing", nil)
+	addTestAPIKey(getRequest)
 	getResponse := httptest.NewRecorder()
 	router.ServeHTTP(getResponse, getRequest)
 
@@ -449,6 +603,7 @@ func TestSessionRoutesReturnNotFoundForUnknownID(t *testing.T) {
 	}
 
 	deleteRequest := httptest.NewRequest(http.MethodDelete, "/sessions/missing", nil)
+	addTestAPIKey(deleteRequest)
 	deleteResponse := httptest.NewRecorder()
 	router.ServeHTTP(deleteResponse, deleteRequest)
 
@@ -491,6 +646,40 @@ func TestCommandRouteRequiresAPIKey(t *testing.T) {
 
 	if res.Code != http.StatusUnauthorized {
 		t.Fatalf("expected status 401, got %d", res.Code)
+	}
+}
+
+func TestSessionCommandRouteAcceptsAPIKeyAndReturnsCommandResult(t *testing.T) {
+	workspace := t.TempDir()
+	manager := session.NewMemorySessionManager(workspace)
+	created, err := manager.Create(context.Background(), workspace)
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	jobManager, err := jobs.NewManager(nil, workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := session.NewLearningCommandExecutor()
+	worker := jobs.NewWorker(jobManager, executor, 4)
+	router := NewRouter(
+		http.NotFoundHandler(), time.Second, "test-key", testReadyCheck,
+		manager, executor, time.Second, session.NewOpenCodeClient("http://localhost", http.DefaultClient),
+		jobManager, worker, workspace,
+	)
+	request := httptest.NewRequest(http.MethodPost, "/sessions/"+created.ID+"/commands", strings.NewReader(`{"command":"echo","args":["hello"]}`))
+	addTestAPIKey(request)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("command status = %d, want 200: %s", response.Code, response.Body.String())
+	}
+	var result session.CommandResult
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil {
+		t.Fatalf("decode command result: %v", err)
+	}
+	if result.Output != "hello\n" || result.ExitCode != 0 {
+		t.Fatalf("command result = %#v, want output and exit code 0", result)
 	}
 }
 

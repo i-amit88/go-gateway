@@ -14,8 +14,9 @@ type CommandRequest struct {
 }
 
 type CommandResult struct {
-	Output   string `json:"output"`
-	ExitCode int    `json:"exit_code"`
+	Output          string `json:"output"`
+	ExitCode        int    `json:"exit_code"`
+	OutputTruncated bool   `json:"output_truncated,omitempty"`
 }
 
 type CommandExecutor interface {

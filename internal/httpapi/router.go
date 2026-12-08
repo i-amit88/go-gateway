@@ -49,21 +49,21 @@ func NewRouter(
 		commandTimeout,
 	)
 	opencodeHandler := session.NewOpenCodeHandler(opencodeClient, commandTimeout)
-	jobHandler := jobs.NewHandler(jobManager, jobWorker)
+	jobHandler := jobs.NewHandler(jobManager, jobWorker, codeDirectory...)
 	timeoutProxy := withTimeout(
 		proxyTimeout,
 		proxyHandler,
 	)
-	mux.Handle("/proxy/", timeoutProxy)
+	mux.Handle("/proxy/", WithAPIKey(apiKey, timeoutProxy))
 	mux.Handle("/admin", protectedAdmin)
 	mux.HandleFunc("/live", liveHandler)
 	mux.Handle(
 		"/ready",
 		readyHandler(readyCheck),
 	)
-	mux.HandleFunc("POST /sessions", sessions.Create)
-	mux.HandleFunc("GET /sessions/{id}", sessions.Get)
-	mux.HandleFunc("DELETE /sessions/{id}", sessions.Delete)
+	mux.Handle("POST /sessions", WithAPIKey(apiKey, http.HandlerFunc(sessions.Create)))
+	mux.Handle("GET /sessions/{id}", WithAPIKey(apiKey, http.HandlerFunc(sessions.Get)))
+	mux.Handle("DELETE /sessions/{id}", WithAPIKey(apiKey, http.HandlerFunc(sessions.Delete)))
 	mux.Handle(
 		"POST /sessions/{id}/commands",
 		WithAPIKey(apiKey, http.HandlerFunc(sessions.Command)),
