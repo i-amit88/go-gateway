@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/go-gateway/internal/jobs"
+	"example.com/go-gateway/internal/mcp"
 	"example.com/go-gateway/internal/session"
 )
 
@@ -33,6 +34,7 @@ func NewRouter(
 	opencodeClient session.OpenCodeRunner,
 	jobManager *jobs.Manager,
 	jobWorker *jobs.Worker,
+	codeDirectory ...string,
 ) http.Handler {
 	mux := http.NewServeMux()
 	protectedAdmin := WithAPIKey(
@@ -76,6 +78,10 @@ func NewRouter(
 		"GET /jobs/{id}",
 		WithAPIKey(apiKey, http.HandlerFunc(jobHandler.Get)),
 	)
+	if len(codeDirectory) > 0 {
+		codebase := mcp.NewHandler(opencodeClient, codeDirectory[0], commandTimeout)
+		mux.Handle("/codemcp", WithAPIKey(apiKey, codebase))
+	}
 
 	return mux
 }

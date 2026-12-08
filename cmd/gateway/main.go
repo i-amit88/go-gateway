@@ -32,6 +32,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if err := session.ValidateWorkingDir(cfg.CodeDirectory); err != nil {
+		log.Fatalf("invalid CODE_DIRECTORY: %v", err)
+	}
 
 	target, err := url.Parse(cfg.UpstreamURL)
 	if err != nil {
@@ -39,7 +42,7 @@ func main() {
 	}
 
 	httpClient := &http.Client{
-		Timeout: 1 * time.Second,
+		Timeout: cfg.CommandTimeout,
 	}
 
 	readyCheck := func(ctx context.Context) error {
@@ -107,6 +110,7 @@ func main() {
 		opencodeClient,
 		jobManager,
 		jobWorker,
+		cfg.CodeDirectory,
 	)
 	router = httpapi.WithBodyLimit(maxRequestBodySize, router)
 	router = httpapi.WithRecovery(router)

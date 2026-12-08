@@ -1,6 +1,7 @@
 package config
 
 import (
+	"os"
 	"testing"
 	"time"
 )
@@ -8,6 +9,37 @@ import (
 func setRequiredConfigEnvironment(t *testing.T) {
 	t.Helper()
 	t.Setenv("API_KEY", "test-key")
+}
+
+func TestLoadConfigUsesCodeDirectoryFromEnvironment(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	directory := t.TempDir()
+	t.Setenv("CODE_DIRECTORY", directory)
+
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	if cfg.CodeDirectory != directory {
+		t.Fatalf("code directory = %q, want %q", cfg.CodeDirectory, directory)
+	}
+}
+
+func TestLoadConfigDefaultsCodeDirectoryToCurrentDirectory(t *testing.T) {
+	setRequiredConfigEnvironment(t)
+	t.Setenv("CODE_DIRECTORY", "")
+
+	currentDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("get current directory: %v", err)
+	}
+	cfg, err := LoadConfig()
+	if err != nil {
+		t.Fatalf("LoadConfig returned error: %v", err)
+	}
+	if cfg.CodeDirectory != currentDirectory {
+		t.Fatalf("code directory = %q, want current directory %q", cfg.CodeDirectory, currentDirectory)
+	}
 }
 
 func TestLoadConfigUsesPortFromEnvironment(t *testing.T) {

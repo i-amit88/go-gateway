@@ -11,6 +11,7 @@ type Config struct {
 	Port               string
 	UpstreamURL        string
 	OpenCodeURL        string
+	CodeDirectory      string
 	ProxyTimeout       time.Duration
 	CommandTimeout     time.Duration
 	APIKey             string
@@ -23,6 +24,7 @@ func LoadConfig() (Config, error) {
 	portText := os.Getenv("PORT")
 	upstreamURL := os.Getenv("UPSTREAM_URL")
 	openCodeURL := os.Getenv("OPENCODE_URL")
+	codeDirectory := os.Getenv("CODE_DIRECTORY")
 	proxyTimeoutText := os.Getenv("PROXY_TIMEOUT")
 	commandTimeoutText := os.Getenv("COMMAND_TIMEOUT")
 	apiKey := os.Getenv("API_KEY")
@@ -63,6 +65,12 @@ func LoadConfig() (Config, error) {
 	if openCodeURL == "" {
 		openCodeURL = upstreamURL
 	}
+	if codeDirectory == "" {
+		codeDirectory, err = os.Getwd()
+		if err != nil {
+			return Config{}, fmt.Errorf("get current working directory: %w", err)
+		}
+	}
 	if proxyTimeoutText == "" {
 		proxyTimeoutText = "2s"
 	}
@@ -101,6 +109,7 @@ func LoadConfig() (Config, error) {
 		Port:               strconv.Itoa(portNumber),
 		UpstreamURL:        upstreamURL,
 		OpenCodeURL:        openCodeURL,
+		CodeDirectory:      codeDirectory,
 		ProxyTimeout:       proxyTimeout,
 		CommandTimeout:     commandTimeout,
 		SessionStoragePath: sessionStoragePath,

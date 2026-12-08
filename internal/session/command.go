@@ -4,8 +4,13 @@ package session
 import "context"
 
 type CommandRequest struct {
-	Command string   `json:"command"`
-	Args    []string `json:"args"`
+	Command   string   `json:"command"`
+	Args      []string `json:"args,omitempty"`
+	Arguments string   `json:"arguments,omitempty"`
+	Agent     string   `json:"agent,omitempty"`
+	Model     string   `json:"model,omitempty"`
+	Variant   string   `json:"variant,omitempty"`
+	Parts     []any    `json:"parts,omitempty"`
 }
 
 type CommandResult struct {

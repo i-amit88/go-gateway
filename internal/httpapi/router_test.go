@@ -110,6 +110,46 @@ func TestLiveRouteIsPublic(t *testing.T) {
 	}
 }
 
+func TestCodebaseMCPRouteRequiresAPIKey(t *testing.T) {
+	manager, err := jobs.NewManager(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codeDirectory := t.TempDir()
+	router := NewRouter(
+		http.NotFoundHandler(),
+		time.Second,
+		"test-key",
+		testReadyCheck,
+		session.NewMemorySessionManager(),
+		testCommandExecutor(),
+		time.Second,
+		&fakeOpenCodeRunner{},
+		manager,
+		jobs.NewWorker(manager, testCommandExecutor(), 4),
+		codeDirectory,
+	)
+	body := `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`
+
+	unauthorized := httptest.NewRequest(http.MethodPost, "/codemcp", strings.NewReader(body))
+	unauthorized.Header.Set("Content-Type", "application/json")
+	unauthorizedResponse := httptest.NewRecorder()
+	router.ServeHTTP(unauthorizedResponse, unauthorized)
+	if unauthorizedResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated MCP status = %d, want %d", unauthorizedResponse.Code, http.StatusUnauthorized)
+	}
+
+	authorized := httptest.NewRequest(http.MethodPost, "/codemcp", strings.NewReader(body))
+	authorized.Header.Set("Content-Type", "application/json")
+	authorized.Header.Set(APIKeyHeader, "test-key")
+	authorized.Header.Set("Accept", "application/json, text/event-stream")
+	authorizedResponse := httptest.NewRecorder()
+	router.ServeHTTP(authorizedResponse, authorized)
+	if authorizedResponse.Code != http.StatusOK {
+		t.Fatalf("authenticated MCP initialize status = %d, want %d; body=%s", authorizedResponse.Code, http.StatusOK, authorizedResponse.Body.String())
+	}
+}
+
 func TestRouterProxiesWithoutProxyPrefix(t *testing.T) {
 	var receivedPath string
 
